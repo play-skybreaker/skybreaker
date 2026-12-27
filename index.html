@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="de" data-mode="menu"><head><meta charset="utf-8">
+<title>Skybreaker</title>
+<meta name="claude:search" content="Skybreaker ist ein 3D-Arcade-Kampfjet-Spiel im Browser. Man fliegt einen Low-Poly-Jet bei Sonnenuntergang über eine Inselgruppe, durch Schluchten und Felsbögen, mit Nachbrenner und Fassrolle. Luftkampf online mit 2 bis 8 Spielern per Raumcode, jeder gegen jeden oder in Teams, oder solo gegen Bots. Drei Jets, Bordkanone, Lenkraketen und Täuschkörper. Steuerung mit Maus, Tastatur oder Touch.">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@800;900&family=Barlow+Semi+Condensed:wght@500;600;700&display=swap">
+<style>
+:root{color-scheme:dark;--cream:#ffe9cf;--coral:#ff5a3c;--plum:#2a1238;--safe-l:env(safe-area-inset-left);--safe-r:env(safe-area-inset-right);--safe-b:env(safe-area-inset-bottom)}
+*{box-sizing:border-box;margin:0}[hidden]{display:none!important}
+html,body{height:100%;overflow:hidden;overscroll-behavior:none;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+body{background:#c96a5c;color:var(--cream);font:500 16px/1.4 "Barlow Semi Condensed","Arial Narrow",sans-serif}
+#view,#cloud{position:fixed;inset:0;width:100%;height:100%}#cloud{background:#f6c9bd;opacity:0;pointer-events:none}
+#hurt{position:fixed;inset:0;opacity:0;pointer-events:none;box-shadow:inset 0 0 130px 20px #ff3a22}#over{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}
+[data-mode=menu] #over,[data-mode=end] #over,[data-mode=pause] #over{display:none}
+#load{position:fixed;inset:0;display:grid;place-items:center;padding:24px;text-align:center;font-size:20px;color:var(--plum);background:#f3a57c}
+[data-mode=fly] #view{cursor:none}
+</style></head><body>
+<canvas id="view"></canvas><div id="cloud"></div><div id="hurt"></div><canvas id="over"></canvas>
+
+<style>
+#hud{position:fixed;inset:0;pointer-events:none;font-weight:600;text-shadow:0 1px 3px #2a1238cc}
+#nose,#aim{position:absolute;left:0;top:0}
+#nose::before{content:"";position:absolute;left:-13px;top:-13px;width:26px;height:26px;border:2px solid var(--cream);border-radius:50%;opacity:.75}
+#aim::before{content:"";position:absolute;left:-3px;top:-3px;width:6px;height:6px;border-radius:50%;background:var(--coral)}
+.gauge{position:absolute;bottom:calc(22px + var(--safe-b));font:800 46px/1 "Big Shoulders Display",Impact,sans-serif;font-variant-numeric:tabular-nums}
+.gauge small{font:600 15px "Barlow Semi Condensed",sans-serif;margin-left:5px}
+#left{right:calc(50% + 150px);text-align:right}#right{left:calc(50% + 150px)}
+#bars{position:absolute;bottom:calc(18px + var(--safe-b));left:calc(50% - 125px);width:250px;display:grid;gap:5px;font-size:14px;line-height:1}
+.bar{display:grid;grid-template-columns:84px 1fr;align-items:center;gap:8px}.bar div{height:9px;background:#2a1238aa;border-radius:2px;overflow:hidden}.bar span span{display:block}
+.bar i{display:block;height:100%;transform-origin:left;background:#ffb347}#hp{background:#7be08a}#ht{background:var(--cream);transform:scaleX(0)}.empty i{background:var(--coral)!important}
+#arms{position:absolute;right:calc(22px + var(--safe-r));bottom:calc(20px + var(--safe-b));text-align:right;font-size:15px}
+#mis{display:flex;gap:7px;justify-content:flex-end;margin:5px 0 9px}#mis b{width:9px;height:30px;border:2px solid var(--cream);border-radius:5px 5px 1px 1px;opacity:.4}#mis b.on{background:var(--coral);border-color:var(--coral);opacity:1}
+.off{opacity:.55}
+#clock{position:absolute;top:10px;left:0;right:0;text-align:center;font:800 38px/1 "Big Shoulders Display",Impact,sans-serif;font-variant-numeric:tabular-nums}#clock.low{color:var(--coral)}
+#score{position:absolute;left:calc(18px + var(--safe-l));top:14px;font-size:16px;border-collapse:collapse}#score td{padding:2px 14px 2px 0}#score td:last-child{font-weight:700;padding:0}.me{color:#ffc58a}
+.team0{color:#ff9a86}.team1{color:#7fd6ff}#teams{display:none;position:absolute;top:50px;left:0;right:0;justify-content:center;gap:26px;font-size:18px;font-weight:700}.teams #teams{display:flex}
+#mute{position:fixed;right:calc(12px + var(--safe-r));top:10px;min-height:44px;padding:0 12px;border:0;border-radius:4px;background:#2a123888;color:var(--cream);font:600 15px "Barlow Semi Condensed",sans-serif;cursor:pointer}#mute[aria-pressed=true]{opacity:.7}
+#feed{position:absolute;right:calc(16px + var(--safe-r));top:62px;margin:0;padding:0;list-style:none;text-align:right;font-size:15px}
+.peace #clock,.peace #score,.peace #arms,.peace #life,.peace #heat{display:none}
+#radar{position:absolute;left:calc(20px + var(--safe-l));bottom:calc(20px + var(--safe-b));width:168px;height:168px}
+#fps{position:absolute;right:calc(92px + var(--safe-r));top:22px;font-size:14px;opacity:.8}
+#msg{position:absolute;top:15%;left:0;right:0;text-align:center;font-size:24px;font-weight:700}
+#msg.alarm{color:#fff;font:900 44px/1 "Big Shoulders Display",Impact,sans-serif}#msg.alarm:not(:empty){animation:bl .28s steps(2) infinite}
+@keyframes bl{50%{color:var(--coral)}}
+.tc{display:none;position:fixed}.touch .tc{display:block}[data-mode=menu] .tc,[data-mode=pause] .tc{display:none}
+#pad{left:0;top:0;bottom:0;width:46%}
+#pad i{position:absolute;left:calc(100px + var(--safe-l));top:calc(100% - 110px);width:0;height:0;opacity:.6}#pad i.on{opacity:1}
+#pad i::before{content:"";position:absolute;left:-58px;top:-58px;width:116px;height:116px;border:2px solid var(--cream);border-radius:50%;background:#2a123844}
+#knob{position:absolute;left:-26px;top:-26px;width:52px;height:52px;border-radius:50%;background:var(--cream)}
+.tb{width:66px;height:66px;border:2px solid var(--cream);border-radius:50%;background:#2a123888;color:var(--cream);font:700 14px/1.1 "Barlow Semi Condensed",sans-serif;padding:0;touch-action:none}
+.tb.on{background:var(--coral)}
+#tFire{right:calc(18px + var(--safe-r));bottom:calc(18px + var(--safe-b));width:96px;height:96px;font-size:17px;background:#ff5a3c99}
+#tBurn{right:calc(126px + var(--safe-r));bottom:calc(14px + var(--safe-b));width:74px;height:74px}#tMis{right:calc(118px + var(--safe-r));bottom:calc(98px + var(--safe-b))}#tFlare{right:calc(38px + var(--safe-r));bottom:calc(126px + var(--safe-b))}
+#tBrake{right:calc(212px + var(--safe-r));bottom:calc(14px + var(--safe-b));width:60px;height:60px}#tRoll{right:calc(196px + var(--safe-r));bottom:calc(86px + var(--safe-b));width:60px;height:60px}.rdy{background:var(--coral)}
+#tPause{right:calc(14px + var(--safe-r));top:10px;width:44px;height:44px;border-radius:8px}
+.touch #radar{left:calc(14px + var(--safe-l));bottom:auto;top:12px;width:112px;height:112px}
+.touch .gauge{bottom:calc(14px + var(--safe-b));font-size:30px}.touch #left{right:calc(50% + 86px)}.touch #right{left:calc(50% + 86px)}.touch #bars{width:150px;left:calc(50% - 75px);bottom:calc(10px + var(--safe-b));font-size:12px;gap:3px}.touch .gauge small{display:none}.touch .bar{grid-template-columns:72px 1fr;gap:5px}.touch .bar div{height:7px}.touch #arms{right:auto;left:calc(50% + 86px);bottom:calc(52px + var(--safe-b))}.touch #fla{display:none}.touch #mis{margin:0;gap:4px}.touch #mis b{height:18px;width:7px}.touch #arms>span{display:none}.touch #score{left:calc(140px + var(--safe-l));font-size:14px}.touch #feed{top:60px;font-size:13px}.touch #fps{right:calc(150px + var(--safe-r))}.touch #mute{right:calc(66px + var(--safe-r))}[data-mode=menu].touch #mute{right:12px}.touch #clock{font-size:30px}
+@media(max-width:900px){.gauge{font-size:32px}#left{right:calc(50% + 85px)}#right{left:calc(50% + 85px)}#bars{width:150px;left:calc(50% - 75px)}.bar{grid-template-columns:74px 1fr;font-size:12px}#radar{width:120px;height:120px}}
+@media(max-width:620px) and (min-height:600px){#radar{bottom:calc(96px + var(--safe-b))}}
+#turn{display:none}
+@media(orientation:portrait){[data-mode=fly].touch #turn{position:fixed;inset:0;z-index:9;display:grid;place-items:center;text-align:center;background:var(--plum);font-size:24px;padding:30px}}
+</style>
+<div id="hud" hidden>
+  <div id="nose"></div><div id="aim"></div><div id="msg" role="status"></div>
+  <canvas id="radar"></canvas>
+  <div class="gauge" id="left"><span id="spd">0</span><small>km/h</small></div>
+  <div id="bars"><div class="bar" id="life"><span>Leben</span><div><i id="hp"></i></div></div><div class="bar" id="energy"><span>Nachbrenner</span><div><i id="en"></i></div></div><div class="bar" id="heat"><span id="heatL">Kanone</span><div><i id="ht"></i></div></div></div>
+  <div id="arms"><span>Raketen</span><div id="mis"></div><div id="fla"></div></div>
+  <div id="clock"></div><div id="teams"><span id="t0" class="team0"></span><span id="t1" class="team1"></span></div><table id="score"><tbody id="board"></tbody></table><ul id="feed"></ul>
+  <div class="gauge" id="right"><span id="alt">0</span><small>m</small></div>
+  <div id="fps"></div>
+</div>
+<div class="tc" id="pad"><i><b id="knob"></b></i></div>
+<button class="tc tb" id="tFire">Kanone</button><button class="tc tb" id="tMis">Rakete</button><button class="tc tb" id="tFlare">Täusch-<br>körper</button><button class="tc tb" id="tRoll">Rolle</button><button class="tc tb" id="tBrake">Bremse</button><button class="tc tb" id="tBurn">Nach-<br>brenner</button><button class="tc tb" id="tPause" aria-label="Pause">II</button>
+
+<style>
+#menu{position:fixed;inset:0;overflow:auto;touch-action:pan-y;display:flex;align-items:center;padding:28px calc(6vw + var(--safe-r)) 28px calc(6vw + var(--safe-l));background:linear-gradient(90deg,#2a1238e6,#2a123800 72%)}
+#menu>div{width:min(470px,100%);margin:auto 0}
+h1{font:900 clamp(50px,8vw,84px)/.86 "Big Shoulders Display",Impact,sans-serif;letter-spacing:-.01em;color:#fff}
+#menu p{margin:10px 0 14px;font-size:18px}
+button.big{min-height:52px;padding:0 26px;border:0;border-radius:4px;background:var(--coral);color:#24082a;font:700 21px "Barlow Semi Condensed",sans-serif;cursor:pointer}button.big:hover{background:#ff7a5e}
+button.big.alt{background:none;color:var(--cream);box-shadow:inset 0 0 0 2px var(--cream)}button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:3px}
+.row{display:flex;flex-wrap:wrap;gap:12px}
+dl{display:grid;grid-template-columns:auto 1fr;gap:5px 18px;margin:24px 0 18px;font-size:16px}dt{font-weight:700;color:#ffc58a}dd{margin:0}
+label{display:flex;align-items:center;gap:10px;min-height:44px}input[type=checkbox]{width:22px;height:22px;accent-color:var(--coral)}input[type=range]{accent-color:var(--coral);width:150px}
+.set{display:flex;flex-wrap:wrap;gap:0 26px}
+fieldset{border:0;padding:0;margin:0 0 10px;display:flex;flex-wrap:wrap;align-items:center;gap:0 14px}legend{float:left;font-weight:700;color:#ffc58a;width:92px;line-height:44px;padding:0}
+.seg{display:flex;border:2px solid var(--cream);border-radius:4px;overflow:hidden}.seg label{min-height:40px;padding:0 15px;cursor:pointer;position:relative}.seg input{position:absolute;opacity:0;inset:0;width:100%;height:100%;cursor:pointer}.seg label:has(:checked){background:var(--cream);color:#2a1238;font-weight:700}.seg label:has(:focus-visible){outline:3px solid #fff;outline-offset:-5px}
+#end{position:fixed;inset:0;overflow:auto;display:grid;place-items:center;padding:20px;background:#2a1238cc;touch-action:pan-y}#end>div{width:min(560px,100%)}#end h2{font:900 clamp(38px,7vw,64px)/1 "Big Shoulders Display",Impact,sans-serif;color:#fff}
+#end table{width:100%;border-collapse:collapse;margin:18px 0 22px;font-size:18px;font-variant-numeric:tabular-nums}#end th{font-size:15px;text-align:right;color:#ffc58a}#end td{padding:7px 0;border-top:1px solid #ffe9cf33;text-align:right}#end :is(th,td):nth-child(2){text-align:left}#end :is(th,td):first-child{width:36px;text-align:left}#end .me td{font-weight:700}
+.jets{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.jets label{position:relative;display:block;padding:10px 11px;border:2px solid #ffe9cf77;border-radius:4px;font-size:14px;line-height:1.25;cursor:pointer;background:#2a123866}.jets b{display:block;font:900 26px/1 "Big Shoulders Display",Impact,sans-serif;color:#fff;margin-bottom:4px}.jets input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}.jets label:has(:checked){border-color:var(--coral);background:#ff5a3c33}.jets label:has(:focus-visible){outline:3px solid #fff;outline-offset:2px}
+.pilot{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:12px 0}.pilot>label,.join{gap:8px}input[type=text]{height:44px;width:130px;padding:0 12px;border:2px solid var(--cream);border-radius:4px;background:#2a123899;color:#fff;font:600 18px "Barlow Semi Condensed",sans-serif;user-select:text;-webkit-user-select:text}#code{width:92px;text-transform:uppercase;letter-spacing:.08em}
+#colors{display:flex;flex-wrap:wrap;gap:5px}#colors label{position:relative;width:26px;height:26px;min-height:0;border-radius:50%;border:2px solid #0004;cursor:pointer}#colors label:has(:checked){outline:3px solid #fff;outline-offset:1px}#colors input{position:absolute;inset:-6px;width:38px;height:38px;opacity:0;cursor:pointer}#anyColor{width:44px;height:32px;padding:0;border:2px solid var(--cream);border-radius:4px;background:none;cursor:pointer}
+.join{display:flex}.join button.big{padding:0 18px}button:disabled{opacity:.45;cursor:default}#netErr{margin-top:10px;font-weight:700;color:#ffc58a}#netErr:empty{display:none}
+.code{display:flex;flex-wrap:wrap;align-items:center;gap:14px;margin:12px 0}.code b{font:900 56px/1 "Big Shoulders Display",Impact,sans-serif;letter-spacing:.06em;color:#fff;user-select:text;-webkit-user-select:text}.code .big{min-height:44px;font-size:17px;padding:0 16px}
+#players{list-style:none;margin:0 0 14px;padding:0;font-size:18px}#players li{display:flex;align-items:center;gap:10px;padding:4px 0}#players i{width:16px;height:16px;border-radius:50%;border:1px solid #fff8}
+details{margin-top:18px}summary{min-height:44px;line-height:44px;cursor:pointer;font-weight:700;color:#ffc58a}#menu dl{margin:4px 0 10px}
+#net{display:block;margin-top:14px;font-size:15px}#net::before{content:"";display:inline-block;width:10px;height:10px;border-radius:50%;background:#c9b3c9;margin-right:9px}#net.ok::before{background:#7be08a}#net.no::before{background:var(--coral)}
+claude-share{--claude-color:#ffe9cf;--claude-height:44px;margin-left:-10px}
+.touch .pc,html:not(.touch) .mob{display:none}
+@media(max-width:760px) and (orientation:portrait){#menu{background:#2a1238a8}}
+@media(max-height:480px){h1{font-size:52px}#menu p{margin:6px 0 10px;font-size:16px}#menu{justify-content:flex-start}dl{margin:12px 0 6px;font-size:14px;gap:2px 14px}#menu{align-items:flex-start;padding-block:16px}}
+</style>
+<div id="menu"><div>
+  <h1>Skybreaker</h1>
+  <div id="hangar">
+    <div id="modeRow"><p>Fünf Minuten Luftkampf. Wer am meisten abschiesst, gewinnt.</p>
+      <div class="jets">
+        <label><input type="radio" name="type" value="pfeil"><b>Pfeil</b><span>schnell, wendig, 3 Raketen, dünn gepanzert</span></label>
+        <label><input type="radio" name="type" value="sturm"><b>Sturm</b><span>ausgeglichen, 4 Raketen</span></label>
+        <label><input type="radio" name="type" value="amboss"><b>Amboss</b><span>träge, 6 Raketen, doppelt so zäh wie der Pfeil</span></label>
+      </div>
+      <div class="pilot"><label>Name<input type="text" id="name" maxlength="12" autocomplete="off" spellcheck="false"></label><div id="colors" role="radiogroup" aria-label="Farbe"></div><input type="color" id="anyColor" aria-label="Eigene Farbe wählen"></div>
+      <fieldset><legend>Spielen</legend><div class="seg"><label><input type="radio" name="play" value="solo">Solo</label><label><input type="radio" name="play" value="online">Online</label></div></fieldset>
+    </div>
+    <div id="solo">
+      <fieldset><legend>Gegner</legend><div class="seg"><label><input type="radio" name="diff" value="leicht">Leicht</label><label><input type="radio" name="diff" value="mittel">Mittel</label><label><input type="radio" name="diff" value="schwer">Schwer</label></div></fieldset>
+      <fieldset><legend>Anzahl</legend><div class="seg"><label><input type="radio" name="bots" value="1">1</label><label><input type="radio" name="bots" value="3">3</label><label><input type="radio" name="bots" value="5">5</label><label><input type="radio" name="bots" value="7">7</label></div></fieldset>
+      <div class="row"><button class="big" id="go">Kampf starten</button><button class="big alt" id="free">Freiflug</button></div>
+    </div>
+    <div id="online">
+      <div id="gate"><div class="row"><button class="big" id="create">Raum erstellen</button><span class="join"><input type="text" id="code" maxlength="4" placeholder="Code" aria-label="Raumcode" autocomplete="off" autocapitalize="characters" spellcheck="false"><button class="big alt" id="join">Beitreten</button></span></div><div id="netErr" role="alert"></div><span id="net">Online-Verbindung wird geprüft …</span></div>
+      <div id="lobby" hidden>
+        <div class="code"><span>Raum</span><b id="roomCode"></b><button class="big alt" id="copy">Code kopieren</button></div>
+        <ul id="players"></ul>
+        <fieldset><legend>Modus</legend><div class="seg"><label><input type="radio" name="mode" value="ffa">Jeder gegen jeden</label><label><input type="radio" name="mode" value="team">Teams</label></div></fieldset>
+        <fieldset><legend>Mit Bots auf</legend><div class="seg"><label><input type="radio" name="fill" value="0">Keine</label><label><input type="radio" name="fill" value="4">4</label><label><input type="radio" name="fill" value="6">6</label><label><input type="radio" name="fill" value="8">8</label></div></fieldset>
+        <fieldset><legend>Bots</legend><div class="seg"><label><input type="radio" name="ndiff" value="leicht">Leicht</label><label><input type="radio" name="ndiff" value="mittel">Mittel</label><label><input type="radio" name="ndiff" value="schwer">Schwer</label></div></fieldset>
+        <div class="row"><button class="big" id="startNet">Runde starten</button><button class="big alt" id="swap" hidden></button><button class="big alt" id="leave">Verlassen</button></div>
+        <p id="waitNet" hidden></p>
+      </div>
+    </div>
+  </div>
+  <div id="pauseBox" hidden><p id="pauseHint"></p><div class="row"><button class="big" id="resume">Weiterfliegen</button><button class="big alt" id="quit">Zum Menü</button></div></div>
+  <details><summary>Steuerung und Einstellungen</summary>
+  <dl class="pc"><dt>Maus</dt><dd>lenken</dd><dt>Linksklick</dt><dd>Kanone, auf den gelben Kreis zielen</dd><dt>Rechtsklick</dt><dd>Rakete nach 1,5 s im Visier, auch F</dd><dt>Leertaste</dt><dd>Täuschkörper gegen Raketen</dd><dt>W / S, Shift</dt><dd>Schub / Bremse, Nachbrenner</dd><dt>A / D</dt><dd>halten: rollen, doppelt: Fassrolle</dd><dt>Esc / M</dt><dd>Pause / Ton</dd></dl>
+  <dl class="mob"><dt>Links</dt><dd>Joystick, egal wo du ansetzt</dd><dt>Rechts</dt><dd>Waffen, Nachbrenner, Bremse, Rolle. Auf den gelben Kreis zielen.</dd></dl>
+  <div class="set"><label><input type="checkbox" id="invert">Hoch/runter umkehren</label><label>Empfindlichkeit<input type="range" id="sens" min="0.5" max="2" step="0.05" value="1"></label></div>
+  </details>
+  <claude-share></claude-share>
+</div></div>
+<div id="end" hidden><div><h2 id="result"></h2><table><thead><tr><th></th><th>Pilot</th><th>Abschüsse</th><th>Verluste</th><th>Treffer</th></tr></thead><tbody id="final"></tbody></table><div class="row"><button class="big" id="again">Nochmal</button><button class="big alt" id="toMenu">Zum Menü</button></div></div></div>
+<button id="mute" aria-pressed="false">Ton an</button>
+<div id="turn">Dreh dein Handy ins Querformat.</div>
+<div id="load">Inseln werden gebaut …</div>
+<script type="module">
+// kurz warten, damit der Ladehinweis sichtbar ist
+requestAnimationFrame(() => setTimeout(() => import('./js/main.js').catch(e => { document.getElementById('load').textContent = 'Das Spiel konnte nicht geladen werden. Lade die Seite neu. (' + e.message + ')'; }), 30));
+</script>
+</body></html>

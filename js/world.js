@@ -1,0 +1,313 @@
+// Karte: Himmel, Dunst, Inseln, Meer, Wolken, Bäume, Felsbögen + Höhenabfrage für Kollisionen
+import * as THREE from './three.js';
+
+export const SIZE = 10000, N = 400, CELL = SIZE / N, EDGE = 4300, CEIL = 1700;
+export const SUN = new THREE.Vector3(0.34, 0.17, -0.92).normalize();
+
+/* ---------- Himmel und richtungsabhängiger Dunst ---------- */
+const SKY_GLSL = `
+const vec3 SUND = vec3(${SUN.x.toFixed(5)},${SUN.y.toFixed(5)},${SUN.z.toFixed(5)});
+vec3 skyCol(vec3 d){
+  d = normalize(d);
+  float h = max(d.y, 0.0);
+  float s = max(dot(d, SUND), 0.0);
+  float side = 0.5 + 0.5 * dot(normalize(d.xz + vec2(1e-4)), normalize(SUND.xz));
+  side *= side;
+  vec3 hor = mix(vec3(0.60,0.42,0.58), vec3(1.0,0.66,0.38), side);
+  vec3 mid = mix(vec3(0.40,0.31,0.55), vec3(0.93,0.45,0.42), side);
+  vec3 top = vec3(0.15,0.17,0.38);
+  vec3 c = mix(hor, mid, smoothstep(0.0, 0.20, h));
+  c = mix(c, top, smoothstep(0.10, 0.75, h));
+  c += vec3(1.0,0.55,0.22) * pow(s, 7.0) * 0.22;
+  c += vec3(1.0,0.78,0.45) * pow(s, 70.0) * 0.40;
+  return c;
+}`;
+const C = THREE.ShaderChunk;
+C.fog_pars_vertex = `#ifdef USE_FOG
+varying float vFogDepth; varying vec3 vFogDir;
+#endif`;
+C.fog_vertex = `#ifdef USE_FOG
+vFogDepth = length(mvPosition.xyz); vFogDir = transpose(mat3(viewMatrix)) * mvPosition.xyz;
+#endif`;
+C.fog_pars_fragment = `#ifdef USE_FOG
+uniform vec3 fogColor; varying float vFogDepth; varying vec3 vFogDir; uniform float fogDensity;
+${SKY_GLSL}
+#endif`;
+C.fog_fragment = `#ifdef USE_FOG
+{ float f = 1.0 - exp(-fogDensity*fogDensity*vFogDepth*vFogDepth);
+  vec3 fd = normalize(vFogDir); fd.y = max(fd.y, 0.0) * 0.5;
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, skyCol(fd), f * step(0.0, fogColor.r)); }
+#endif`;
+
+/* ---------- Rauschen ---------- */
+function hash(x, y) {
+  let h = Math.imul(x, 374761393) + Math.imul(y, 668265263) + 1274126177 | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
+}
+function noise(x, y) {
+  const xi = Math.floor(x), yi = Math.floor(y), a = x - xi, b = y - yi;
+  const u = a * a * (3 - 2 * a), v = b * b * (3 - 2 * b);
+  const p = hash(xi, yi), q = hash(xi + 1, yi), r = hash(xi, yi + 1), s = hash(xi + 1, yi + 1);
+  return p + (q - p) * u + (r - p) * v + (p - q - r + s) * u * v;
+}
+export function rng(seed) { return () => { seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+const sstep = (a, b, x) => { x = Math.min(1, Math.max(0, (x - a) / (b - a))); return x * x * (3 - 2 * x); };
+
+/* ---------- Inseln und Schluchten ---------- */
+const ISLES = [ // x, z, Radius, Gipfelhöhe
+  [0, -250, 2150, 720], [-2750, 1350, 1150, 470], [2700, 1500, 1250, 560], [2650, -2150, 1000, 400],
+  [-2500, -2250, 1250, 540], [-650, 3050, 700, 260], [1150, 3300, 420, 190], [-3700, -500, 480, 260], [3850, -300, 430, 240],
+];
+const CANYONS = [ // Stützpunkte, halbe Breite
+  { w: 72, p: [[250, 2300], [180, 1600], [-260, 1150], [-420, 650], [-60, 250], [330, -150], [260, -650], [-170, -1000], [-260, -1500], [100, -2000], [150, -2700]] },
+  { w: 62, p: [[-2500, -350], [-1800, -420], [-1300, -180], [-850, -330], [-400, -160], [120, 90]] },
+  { w: 62, p: [[300, -300], [800, -520], [1250, -350], [1700, -560], [2500, -500]] },
+  { w: 60, p: [[2050, 2900], [2350, 2200], [2750, 1750], [2600, 1200], [2900, 600], [2950, 100]] },
+  { w: 60, p: [[-3700, -2300], [-3000, -2000], [-2500, -2300], [-2000, -2100], [-1100, -2300]] },
+  { w: 58, p: [[-3900, 1900], [-3200, 1450], [-2700, 1500], [-2300, 1100], [-1500, 1000]] },
+].map(c => {
+  const curve = new THREE.CatmullRomCurve3(c.p.map(([x, z]) => new THREE.Vector3(x, 0, z)));
+  return { w: c.w, curve, pts: curve.getSpacedPoints(70) };
+});
+export const canyonPath = i => CANYONS[i].curve;
+
+function canyonDist(x, z) {
+  let best = 1e9;
+  for (const c of CANYONS) for (let i = 1; i < c.pts.length; i++) {
+    const a = c.pts[i - 1], b = c.pts[i], dx = b.x - a.x, dz = b.z - a.z;
+    const t = Math.min(1, Math.max(0, ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz)));
+    const d = Math.hypot(x - a.x - dx * t, z - a.z - dz * t) - c.w;
+    if (d < best) best = d;
+  }
+  return best;
+}
+function rawHeight(x, z) {
+  const wx = x + (noise(x / 420, z / 420) - 0.5) * 420, wz = z + (noise(x / 420 + 40, z / 420 + 9) - 0.5) * 420;
+  let t = -1, peak = 0;
+  for (const [ix, iz, r, p] of ISLES) {
+    const k = 1 - Math.hypot(wx - ix, wz - iz) / r;
+    if (k * r > t * 1000) { t = k * r / 1000; peak = p; }
+  }
+  // t: Abstand zur Küste in km (positiv = Land)
+  let h = Math.max(-40, t * 170);
+  if (t > 0) {
+    let ridge = 0, amp = 0.55, f = 1 / 620;
+    for (let o = 0; o < 4; o++) { const n = 1 - Math.abs(noise(wx * f + o * 17, wz * f - o * 11) * 2 - 1); ridge += n * n * amp; amp *= 0.5; f *= 2.1; }
+    const m = sstep(0.10, 0.75, t);
+    h = Math.min(h, 34) + peak * m * (0.18 + 1.0 * ridge);
+    if (h > 60) { const st = 62, q = h / st, fl = Math.floor(q); h = st * (fl + sstep(0.25, 0.95, q - fl)) * 0.55 + h * 0.45; }
+  }
+  if (h > -14) {
+    const d = canyonDist(x + (noise(x / 90, z / 90) - 0.5) * 46, z + (noise(x / 90 + 7, z / 90 + 3) - 0.5) * 46);
+    if (d < 260) h = Math.min(h, d < 0 ? -16 : -16 + Math.pow(d / 60, 0.8) * 230);
+  }
+  return h;
+}
+const V = N + 1, H = new Float32Array(V * V);
+for (let j = 0; j < V; j++) for (let i = 0; i < V; i++) H[j * V + i] = rawHeight(i * CELL - SIZE / 2, j * CELL - SIZE / 2);
+
+/** Geländehöhe, exakt auf den sichtbaren Dreiecken */
+export function ground(x, z) {
+  const fx = (x + SIZE / 2) / CELL, fz = (z + SIZE / 2) / CELL, i = Math.floor(fx), j = Math.floor(fz);
+  if (i < 0 || j < 0 || i >= N || j >= N) return -40;
+  const u = fx - i, v = fz - j, k = j * V + i, a = H[k], b = H[k + 1], c = H[k + V], d = H[k + V + 1];
+  if ((i + j) & 1) return u + v < 1 ? a + (b - a) * u + (c - a) * v : d + (c - d) * (1 - u) + (b - d) * (1 - v);
+  return u > v ? a + (b - a) * u + (d - b) * v : a + (d - c) * u + (c - a) * v;
+}
+
+/* ---------- Felsbögen über den Schluchten ---------- */
+export const ARCHES = [[0, 0.30], [0, 0.66], [1, 0.62], [2, 0.55], [3, 0.42], [4, 0.55], [5, 0.50]].map(([c, t]) => {
+  const p = CANYONS[c].curve.getPointAt(t), d = CANYONS[c].curve.getTangentAt(t);
+  return { x: p.x, y: 10, z: p.z, r: CANYONS[c].w + 42, tube: 17, tx: d.x, tz: d.z };
+});
+/** Abstand zum nächsten Felsbogen (negativ = im Fels) */
+export function archDist(x, y, z) {
+  let best = 1e9;
+  for (const a of ARCHES) {
+    const dx = x - a.x, dz = z - a.z;
+    if (dx * dx + dz * dz > 90000) continue;
+    const along = dx * a.tx + dz * a.tz, side = dx * -a.tz + dz * a.tx;
+    const ring = Math.hypot(side, Math.max(0, y - a.y)) - a.r;
+    best = Math.min(best, Math.hypot(ring, along) - a.tube);
+  }
+  return best;
+}
+
+/** Meeresscheibe mit feinen inneren Ringen; riesige Einzeldreiecke wären ungenau */
+function seaDisc() {
+  const radii = [60, 160, 400, 900, 2000, 4500, 10000, 24000], n = 40, p = [0, 0, 0], ix = [];
+  for (const r of radii) for (let i = 0; i < n; i++) p.push(Math.cos(i / n * 6.283185) * r, 0, Math.sin(i / n * 6.283185) * r);
+  for (let k = 0; k < radii.length; k++) for (let i = 0; i < n; i++) {
+    const a = 1 + k * n + i, b = 1 + k * n + (i + 1) % n;
+    if (!k) ix.push(0, b, a); else ix.push(a - n, b - n, a, a, b - n, b);
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setIndex(ix); return g;
+}
+
+/* ---------- Szene aufbauen ---------- */
+export function buildWorld(scene) {
+  scene.fog = new THREE.FogExp2(0xffffff, 0.000165);
+  scene.add(new THREE.HemisphereLight(0xcbb4ff, 0x8a6270, 1.95));
+  const sun = new THREE.DirectionalLight(0xffb27a, 3.1); sun.position.copy(SUN); scene.add(sun);
+
+  const time = { value: 0 };
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(100, 32, 16), new THREE.ShaderMaterial({
+    side: THREE.BackSide, depthWrite: false, depthTest: false, uniforms: { time },
+    vertexShader: `varying vec3 d; void main(){ d = position; vec4 p = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.0); gl_Position = p; }`,
+    fragmentShader: `varying vec3 d; uniform float time; ${SKY_GLSL}
+      float h2(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453); }
+      float n2(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h2(i),h2(i+vec2(1,0)),f.x), mix(h2(i+vec2(0,1)),h2(i+vec2(1,1)),f.x), f.y); }
+      void main(){ vec3 n = normalize(d); vec3 c = skyCol(n);
+        float s = dot(n, SUND);
+        c = mix(c, vec3(1.0,0.93,0.74), smoothstep(0.9983, 0.9988, s));
+        if (n.y > 0.02) { vec2 q = n.xz / (n.y + 0.12); q = vec2(q.x*0.8 + q.y*0.2, q.y*3.2) + time*0.004;
+          float w = n2(q)*0.55 + n2(q*2.3)*0.3 + n2(q*5.1)*0.15;
+          float m = smoothstep(0.56, 0.80, w) * smoothstep(0.02, 0.16, n.y) * smoothstep(0.9, 0.4, n.y);
+          c = mix(c, mix(vec3(0.80,0.50,0.62), vec3(1.0,0.74,0.52), max(s,0.0)), m*0.55); }
+        gl_FragColor = vec4(c, 1.0); }`,
+  }));
+  sky.frustumCulled = false; sky.renderOrder = -10; scene.add(sky);
+
+  /* Gelände: Schlagschatten der tiefen Sonne einmalig vorberechnen */
+  const sh = new Float32Array(V * V), sx = SUN.x / Math.hypot(SUN.x, SUN.z), sz = SUN.z / Math.hypot(SUN.x, SUN.z), slope = SUN.y / Math.hypot(SUN.x, SUN.z);
+  for (let j = 0; j < V; j++) for (let i = 0; i < V; i++) {
+    const h = H[j * V + i]; if (h < -14) continue;
+    let block = -1e9;
+    for (let s = 2; s < 80; s += 1 + s * 0.12) {
+      const a = Math.round(i + sx * s), b = Math.round(j + sz * s);
+      if (a < 0 || b < 0 || a > N || b > N) break;
+      block = Math.max(block, H[b * V + a] - h - s * CELL * slope);
+    }
+    sh[j * V + i] = sstep(-6, 22, block);
+  }
+  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+  const col = new THREE.Color(), cc = {};
+  const pal = { sand: 0xf0c58c, grass: 0x7f8f45, grass2: 0x9a9a4a, rock: 0xb0645a, rock2: 0x8d4d58, rock3: 0xcf8264, snow: 0xffe6da, bed: 0x3c6f78 };
+  for (const k in pal) cc[k] = new THREE.Color(pal[k]);
+  const shade = new THREE.Color(0x9a86cc);
+  const CH = 40;
+  for (let cj = 0; cj < N; cj += CH) for (let ci = 0; ci < N; ci += CH) {
+    const pos = [], cols = [];
+    for (let j = cj; j < cj + CH; j++) for (let i = ci; i < ci + CH; i++) {
+      const k = j * V + i, q = [k, k + 1, k + V, k + V + 1];
+      if (H[q[0]] < -14 && H[q[1]] < -14 && H[q[2]] < -14 && H[q[3]] < -14) continue;
+      const tris = (i + j) & 1 ? [[0, 2, 1], [1, 2, 3]] : [[0, 3, 1], [0, 2, 3]];
+      for (const t of tris) {
+        const P = t.map(c => [(i + (c & 1)) * CELL - SIZE / 2, H[q[c]], (j + (c >> 1)) * CELL - SIZE / 2]);
+        const ux = P[1][0] - P[0][0], uy = P[1][1] - P[0][1], uz = P[1][2] - P[0][2], vx = P[2][0] - P[0][0], vy = P[2][1] - P[0][1], vz = P[2][2] - P[0][2];
+        const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, up = ny / Math.hypot(nx, ny, nz);
+        const h = (P[0][1] + P[1][1] + P[2][1]) / 3, r = hash(i * 2 + (t[1] & 1), j), n = noise(P[0][0] / 260, P[0][2] / 260);
+        if (h < 0.5) col.copy(cc.bed);
+        else if (h < 9 + n * 8 && up > 0.75) col.copy(cc.sand);
+        else if (up > 0.80 && h < 330 + n * 160) col.copy(cc.grass).lerp(cc.grass2, r * 0.7 + n * 0.3);
+        else if (h > 520 + n * 120 && up > 0.55) col.copy(cc.snow);
+        else { const band = Math.floor((h + n * 24) / 31) % 3; col.copy(band === 0 ? cc.rock : band === 1 ? cc.rock3 : cc.rock2); }
+        col.multiplyScalar(0.9 + r * 0.2);
+        const s = (sh[q[t[0]]] + sh[q[t[1]]] + sh[q[t[2]]]) / 3;
+        if (s > 0) { cc.t ||= new THREE.Color(); cc.t.copy(col).multiply(shade); col.lerp(cc.t, s * 0.75); }
+        for (const p of P) { pos.push(p[0], p[1], p[2]); cols.push(Math.min(255, col.r * 255), Math.min(255, col.g * 255), Math.min(255, col.b * 255)); }
+      }
+    }
+    if (!pos.length) continue;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('color', new THREE.BufferAttribute(new Uint8Array(cols), 3, true));
+    g.computeBoundingSphere();
+    const m = new THREE.Mesh(g, mat); m.matrixAutoUpdate = false; scene.add(m);
+  }
+
+  /* Meer */
+  const dep = new Uint8Array(V * V);
+  for (let i = 0; i < dep.length; i++) dep[i] = Math.max(0, Math.min(255, (H[i] + 40) / 50 * 255));
+  const depth = new THREE.DataTexture(dep, V, V, THREE.RedFormat); depth.minFilter = depth.magFilter = THREE.LinearFilter; depth.unpackAlignment = 1; depth.needsUpdate = true;
+  const sea = new THREE.Mesh(seaDisc(), new THREE.ShaderMaterial({
+    uniforms: { time, depth: { value: depth }, dens: { value: scene.fog.density } },
+    vertexShader: `varying vec3 w; void main(){ w = (modelMatrix * vec4(position,1.)).xyz; gl_Position = projectionMatrix * viewMatrix * vec4(w,1.); }`,
+    fragmentShader: `precision highp float; varying vec3 w; uniform float time, dens; uniform sampler2D depth; ${SKY_GLSL}
+      float h2(vec2 p){ p = mod(p, 512.0); return fract(sin(dot(p, vec2(12.9898,78.233))) * 43758.5453); }
+      float n2(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h2(i),h2(i+vec2(1,0)),f.x), mix(h2(i+vec2(0,1)),h2(i+vec2(1,1)),f.x), f.y); }
+      float wave(vec2 p){ return n2(p*0.018 + time*0.10)*1.4 + n2(p*0.05 - time*0.22)*0.6 + n2(p*0.14 + vec2(time*0.5,0.))*0.22; }
+      void main(){
+        vec3 v = cameraPosition - w; float dist = length(v); v /= dist;
+        float k = 1.0 / (1.0 + dist * 0.0011);
+        vec2 p = w.xz; float e = 3.0 + dist * 0.004; float a = wave(p);
+        vec3 n = normalize(vec3(-(wave(p+vec2(e,0.))-a)/e*3.6*k, 1.0, -(wave(p+vec2(0.,e))-a)/e*3.6*k));
+        vec3 r = reflect(-v, n); r.y = abs(r.y) + 0.02;
+        float fr = 0.05 + 0.80 * pow(1.0 - max(dot(v, n), 0.0), 4.0);
+        float hgt = 0.0; vec2 uv = (p + ${SIZE / 2}.0) / ${SIZE}.0;
+        if (uv.x > 0. && uv.y > 0. && uv.x < 1. && uv.y < 1.) hgt = texture2D(depth, uv).r;
+        float d = hgt * 50.0 - 40.0;
+        vec3 base = mix(vec3(0.07,0.15,0.30), vec3(0.16,0.44,0.50), smoothstep(-34.0, -3.0, d));
+        base *= 0.92 + 0.16 * (a / 2.2);
+        vec3 c = mix(base, skyCol(r), fr);
+        float s = max(dot(normalize(r), SUND), 0.0);
+        c += vec3(1.0,0.72,0.42) * (pow(s, 160.0) * 0.9 + pow(s, 14.0) * 0.12);
+        float foam = smoothstep(0.35, 0.75, sin(d * 1.1 + time * 1.3 + n2(p*0.05)*5.0) * 0.5 + 0.5) * smoothstep(-9.0, -1.0, d);
+        foam = max(foam, smoothstep(-2.2, -0.6, d));
+        c = mix(c, vec3(1.0,0.88,0.80), foam * 0.6 * exp(-dist * 0.0003));
+        vec3 fd = -v; fd.y = 0.0;
+        c = mix(c, skyCol(fd), 1.0 - exp(-dens*dens*dist*dist));
+        gl_FragColor = vec4(c, 1.0); }`,
+  }));
+  sea.frustumCulled = false; scene.add(sea);
+
+  /* Felsbögen */
+  for (const a of ARCHES) {
+    const g = new THREE.TorusGeometry(a.r, a.tube, 6, 13, Math.PI).toNonIndexed(), p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) { const x = Math.round(p.getX(i)), y = Math.round(p.getY(i)), z = Math.round(p.getZ(i)); p.setXYZ(i, x + (hash(x + 500, y * 3 + z) - .5) * 9, y + (hash(y + 90, x * 5 + z) - .3) * 9, z + (hash(z + 70, x * 7 + y) - .5) * 9); }
+    const c = []; for (let i = 0; i < p.count; i += 3) { col.copy(Math.floor((p.getY(i) + 200) / 26) % 2 ? cc.rock : cc.rock3).multiplyScalar(.85); for (let q = 0; q < 3; q++) c.push(col.r, col.g, col.b); }
+    g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3));
+    const m = new THREE.Mesh(g, mat); m.position.set(a.x, a.y - 10, a.z); m.rotation.y = Math.atan2(a.tx, a.tz); scene.add(m);
+    const legs = new THREE.CylinderGeometry(a.tube, a.tube * 1.25, 40, 6); // Füsse reichen unter Wasser
+    legs.setAttribute('color', new THREE.Float32BufferAttribute(new Array(legs.attributes.position.count).fill([cc.rock2.r, cc.rock2.g, cc.rock2.b]).flat(), 3));
+    for (const s of [-1, 1]) { const l = new THREE.Mesh(legs, mat); l.position.set(a.x + s * a.r * a.tz, a.y - 28, a.z - s * a.r * a.tx); scene.add(l); }
+  }
+
+  /* Bäume */
+  const R = rng(7), spots = [];
+  for (let tries = 0; tries < 60000 && spots.length < 3200; tries++) {
+    const x = (R() - .5) * 9000, z = (R() - .5) * 9000, h = ground(x, z);
+    if (h < 14 || h > 330 || noise(x / 170, z / 170) < 0.48) continue;
+    if (Math.abs(ground(x + 12, z) - h) > 8 || Math.abs(ground(x, z + 12) - h) > 8) continue;
+    spots.push([x, h, z]);
+  }
+  const tree = new THREE.InstancedMesh(new THREE.ConeGeometry(6, 20, 5).translate(0, 8, 0), new THREE.MeshLambertMaterial({ flatShading: true }), spots.length);
+  const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), S = new THREE.Vector3(), P = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0);
+  spots.forEach(([x, h, z], i) => {
+    const s = 0.7 + R() * 0.9; M.compose(P.set(x, h - 1, z), Q.setFromAxisAngle(Y, R() * 6), S.set(s, s * (0.9 + R() * .5), s)); tree.setMatrixAt(i, M);
+    tree.setColorAt(i, col.set(R() < .12 ? 0xc9703f : 0x4f6b3e).multiplyScalar(.75 + R() * .5));
+  });
+  tree.frustumCulled = false; scene.add(tree);
+
+  /* Wolken */
+  const puffs = [], CR = rng(21);
+  for (let c = 0; c < 46; c++) {
+    const a = CR() * 6.283, r = 500 + Math.sqrt(CR()) * 5200, x = Math.cos(a) * r, z = Math.sin(a) * r, y = 620 + CR() * 560, big = 0.7 + CR() * 0.9, dir = CR() * 3.14;
+    for (let i = 0, n = 6 + CR() * 6; i < n; i++) {
+      const o = (i / n - .5) * 420 * big, rad = (60 + CR() * 60) * big * (1 - Math.abs(i / n - .5));
+      puffs.push([x + Math.cos(dir) * o + (CR() - .5) * 90, y + (CR() - .3) * 36, z + Math.sin(dir) * o + (CR() - .5) * 90, rad]);
+    }
+  }
+  const cloud = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshLambertMaterial({ color: 0xffe3d6, emissive: 0x8a5a7a, emissiveIntensity: .55, flatShading: true }), puffs.length);
+  puffs.forEach(([x, y, z, r], i) => { M.compose(P.set(x, y, z), Q.setFromAxisAngle(Y, i), S.set(r * 1.35, r * .62, r * 1.1)); cloud.setMatrixAt(i, M); });
+  cloud.frustumCulled = false; scene.add(cloud);
+
+  return {
+    update(t, cam) { time.value = t; sea.position.set(cam.x, 0, cam.z); },
+    /** 0..1: wie tief ein Punkt in einer Wolke steckt */
+    inCloud(p) { let m = 0; for (const [x, y, z, r] of puffs) { const a = (p.x - x) / (r * 1.3), b = (p.y - y) / (r * .62), c = (p.z - z) / (r * 1.1), d = a * a + b * b + c * c; if (d < 1.3) m = Math.max(m, 1.3 - d); } return Math.min(1, m); },
+  };
+}
+
+/** Kartenbild für das Radar: 1 Pixel pro Geländezelle */
+export function mapImage() {
+  const c = document.createElement('canvas'); c.width = c.height = V; const g = c.getContext('2d'), im = g.createImageData(V, V);
+  for (let i = 0; i < V * V; i++) {
+    const h = H[i], o = i * 4;
+    if (h <= 0) continue;
+    const l = h < 34 ? 120 : 145 + Math.min(100, h * .2);
+    im.data[o] = l; im.data[o + 1] = l * .80; im.data[o + 2] = l * .68; im.data[o + 3] = 235;
+  }
+  g.putImageData(im, 0, 0); return c;
+}
