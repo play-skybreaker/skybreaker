@@ -1,5 +1,6 @@
 // Jet-Modell (eigenes Design), Nachbrennerflammen und Kondensstreifen
 import * as THREE from './three.js';
+import { Vortex, Vapor } from './vortex.js';
 import { visualRoll } from './flight.js';
 import { plating, markJet } from './pbr.js';
 
@@ -104,7 +105,7 @@ export class JetModel {
       m.position.set(nx, ny, nz); this.body.add(m); this.flames.push({ m, w, l });
     }
     this.glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xff8a4a, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false })); this.glow.position.set(0, .05, 7.6); this.body.add(this.glow);
-    this.trails = [new Trail(scene), new Trail(scene)]; this.heat = 0; this.tip = shape.tip;
+    this.trails = [new Vortex(scene, -1), new Vortex(scene, 1)]; this.vapor = new Vapor(this.body, shape.tip); this.way = 0; this.heat = 0; this.tip = shape.tip;
   }
   setColor(c) { this.paint.color.set(c); }
   set visible(v) { this.root.visible = v; }
@@ -118,13 +119,16 @@ export class JetModel {
     for (const { m, w, l } of this.flames) { m.scale.set((.55 + k * .7) * w * 1.35, (.55 + k * .7) * w * 1.35, (1 + k * k * 11) * l * fl); m.material.opacity = .35 + k * .5; }
     this.glow.scale.setScalar((2 + k * k * 8) * fl); this.glow.material.opacity = .25 + k * .5;
     this.root.updateMatrixWorld(true);
-    const hard = Math.max(0, Math.hypot(s.sx, s.sy) - .45) * 1.6, str = this.root.visible ? Math.min(1, hard + (s.burning ? .75 : 0) + (s.rollT ? .8 : 0)) : 0;
-    this.trails.forEach((tr, i) => tr.update(this.body.localToWorld(tmp.set(i ? this.tip[0] : -this.tip[0], 0, this.tip[1])), str, dt, cam));
+    // Je härter und schneller die Kurve, desto mehr Auftrieb, desto stärker Wirbel und Nebel
+    const fast = Math.min(1, Math.max(0, (s.speed - 70) / 130)), pull = Math.max(0, Math.hypot(s.sx * .9, s.sy) - .38) * 1.75 * (.35 + .65 * fast), on = this.root.visible ? 1 : 0;
+    const str = on * Math.min(1, pull + (s.burning ? .30 : 0) + (s.rollT ? .85 : 0)); this.way += s.speed * dt; d1.set(1, 0, 0).applyQuaternion(this.body.getWorldQuaternion(turn));
+    this.trails.forEach((tr, i) => tr.update(this.body.localToWorld(tmp.set(i ? this.tip[0] : -this.tip[0], 0, this.tip[1])), d1, this.way, str, dt, cam));
+    this.vapor.update(on * ((pull - .45) * 1.7 + (s.rollT ? .35 : 0)), t, dt);
   }
   clearTrails() { this.trails.forEach(t => t.clear()); }
-  dispose() { this.scene.remove(this.root); this.body.traverse(o => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); } }); this.trails.forEach(t => { this.scene.remove(t.mesh); t.mesh.geometry.dispose(); t.mesh.material.dispose(); }); }
+  dispose() { this.scene.remove(this.root); this.body.traverse(o => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); } }); this.trails.forEach(t => t.dispose(this.scene)); }
 }
-const tmp = new THREE.Vector3(), d1 = new THREE.Vector3(), d2 = new THREE.Vector3();
+const tmp = new THREE.Vector3(), d1 = new THREE.Vector3(), d2 = new THREE.Vector3(), turn = new THREE.Quaternion();
 
 /** Band, das sich zur Kamera dreht und nach hinten breiter und durchsichtiger wird */
 export class Trail {

@@ -10,9 +10,9 @@ export class Rays {
     const rt = () => new THREE.WebGLRenderTarget(4, 4, { depthBuffer: false }); this.a = rt(); this.b = rt(); this.p = new THREE.Vector4(); this.on = true;
     const mat = (uniforms, fragmentShader, more) => new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, uniforms, vertexShader: VERT, fragmentShader: 'precision highp float; varying vec2 s;\n' + fragmentShader, ...more });
     this.sunAt = { value: new THREE.Vector2() }; this.power = { value: 0 };
-    this.mask = mat({ map: { value: null }, camW: { value: null }, lens: { value: null }, SUND: AIR_U.SUND, cloud: { value: null }, cloudy: { value: 0 } }, `uniform sampler2D map, cloud; uniform float cloudy; uniform mat4 camW; uniform vec2 lens; uniform vec3 SUND;
+    this.mask = mat({ map: { value: null }, camW: { value: null }, lens: { value: null }, SUND: AIR_U.SUND, glow: AIR_U.glow, cloud: { value: null }, cloudy: { value: 0 } }, `uniform sampler2D map, cloud; uniform float cloudy; uniform mat4 camW; uniform vec2 lens; uniform vec3 SUND; uniform vec4 glow;
       void main(){ vec4 c = texture2D(map, s * .5 + .5); vec3 d = normalize(mat3(camW) * vec3(s * lens, -1.)); float k = max(dot(d, SUND), 0.);
-        float open = smoothstep(.56, .86, dot(c.rgb, vec3(.4, .4, .2))) * smoothstep(.4, .9, c.a) * smoothstep(-.012, .004, d.y); // heller Himmel, kein Jet, nicht das Meer
+        float open = smoothstep(.56 - (1. - glow.a) * .5, .86 - (1. - glow.a) * .75, dot(c.rgb, vec3(.4, .4, .2))) * smoothstep(.4, .9, c.a) * smoothstep(-.012, .004, d.y); // heller Himmel (am Tag ist er blau und dunkler), kein Jet, nicht das Meer
         if (cloudy > 0.) open *= 1. - .9 * smoothstep(.25, .95, texture2D(cloud, s * .5 + .5).a);
         float fall = pow(k, 30.) + .26 * pow(k, 7.);
         /* R: was durchkommt, G: was ohne Hindernis käme */ gl_FragColor = vec4(open * fall, fall, 0., 1.); }`);
