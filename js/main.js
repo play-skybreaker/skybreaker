@@ -19,13 +19,15 @@ let renderer;
 try { renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); }
 catch { $('load').textContent = 'Dieser Browser kann kein WebGL anzeigen. Schalte die Hardwarebeschleunigung ein oder nimm einen anderen Browser.'; throw new Error('WebGL fehlt'); }
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(66, 1, 1, 26000);
-const world = buildWorld(scene), fx = new Particles(scene), wind = new Wind(scene), view = new CombatView(scene), over = new Overlay($('over'));
+const world = buildWorld(scene, renderer, false), fx = new Particles(scene), wind = new Wind(scene), view = new CombatView(scene), over = new Overlay($('over'));
 
 /* ---------- Einstellungen ---------- */
 const store = { get: () => { try { return JSON.parse(localStorage.skybreaker || '{}'); } catch { return {}; } }, set: v => { try { localStorage.skybreaker = JSON.stringify(v); } catch { /* egal */ } } };
 const pref = Object.assign({ diff: 'mittel', bots: 5, name: 'Pilot', color: 0xff5a3c, type: 'sturm', play: 'solo', muted: false }, store.get().pref); if (!TYPES[pref.type]) pref.type = 'sturm';
 let model = new JetModel(scene, pref.color, pref.type);
 Object.assign(input.opts, store.get().opts); $('invert').checked = input.opts.invert; $('sens').value = input.opts.sens;
+$('fine').checked = pref.fine ?? !input.isTouch; world.setDetail($('fine').checked); let fineOff = false; // Handy: standardmässig aus
+$('fine').onchange = () => { pref.fine = $('fine').checked; fineOff = false; world.setDetail(pref.fine); save(); };
 const save = () => { input.opts.invert = $('invert').checked; input.opts.sens = +$('sens').value; store.set({ opts: input.opts, pref }); };
 for (const k of ['diff', 'bots']) for (const e of document.querySelectorAll(`[name=${k}]`)) { e.checked = e.value === String(pref[k]); e.onchange = () => { pref[k] = k === 'bots' ? +e.value : e.value; save(); }; }
 $('invert').onchange = $('sens').oninput = save;
@@ -36,7 +38,8 @@ function resize() { const w = innerWidth, h = innerHeight; renderer.setPixelRati
 addEventListener('resize', resize); resize();
 function tuneQuality(ms) { // zu langsam: weniger Pixel; dauerhaft flüssig: langsam zurück
   if (ms > 21) { slow++; fast = 0; } else { fast++; slow = Math.max(0, slow - 1); }
-  if (slow > 45 && ratio > .6) { ratio = Math.max(.6, ratio * .85); slow = 0; resize(); }
+  if (slow > 45 && ratio < .8 && $('fine').checked && !fineOff) { fineOff = true; world.setDetail(false); slow = 0; } // ruckelt es weiter, feine Oberflächen für diese Sitzung aus
+  else if (slow > 45 && ratio > .6) { ratio = Math.max(.6, ratio * .85); slow = 0; resize(); }
   else if (fast > 900 && ratio < Math.min(devicePixelRatio || 1, 1.75)) { ratio = Math.min(ratio * 1.12, devicePixelRatio, 1.75); fast = 0; resize(); }
 }
 

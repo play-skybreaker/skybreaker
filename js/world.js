@@ -1,5 +1,6 @@
 // Karte: Himmel, Dunst, Inseln, Meer, Wolken, Bäume, Felsbögen + Höhenabfrage für Kollisionen
 import * as THREE from './three.js';
+import { skyEnvironment, terrainMaterial } from './pbr.js';
 
 export const SIZE = 10000, N = 500, CELL = SIZE / N, EDGE = 4300, CEIL = 1700;
 export const SUN = new THREE.Vector3(0.34, 0.17, -0.92).normalize();
@@ -170,11 +171,12 @@ function seaDisc() {
 }
 
 /* ---------- Szene aufbauen ---------- */
-export function buildWorld(scene) {
+export function buildWorld(scene, renderer, detail = true) {
+  scene.environment = skyEnvironment(renderer, SKY_GLSL); // Himmel beleuchtet und spiegelt sich in allen PBR-Materialien
   scene.fog = new THREE.FogExp2(0xffffff, 0.000165);
-  scene.add(new THREE.HemisphereLight(0xcbb4ff, 0x7a5468, 1.45));
+  scene.add(new THREE.HemisphereLight(0xcbb4ff, 0x7a5468, 0.55));
   const sun = new THREE.DirectionalLight(0xffb27a, 3.1); sun.position.copy(SUN); scene.add(sun);
-  const fill = new THREE.DirectionalLight(0x9a9cff, 1.1); fill.position.set(-0.75, 0.42, 0.5); scene.add(fill); // kühles Gegenlicht, damit Rinnen auch im Schatten sichtbar sind
+  const fill = new THREE.DirectionalLight(0x9a9cff, 0.75); fill.position.set(-0.75, 0.42, 0.5); scene.add(fill); // kühles Gegenlicht, damit Rinnen auch im Schatten sichtbar sind
 
   const time = { value: 0 };
   const sky = new THREE.Mesh(new THREE.SphereGeometry(100, 32, 16), new THREE.ShaderMaterial({
@@ -206,7 +208,7 @@ export function buildWorld(scene) {
     }
     sh[j * V + i] = sstep(-6, 22, block);
   }
-  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+  const fine = terrainMaterial(true), plain = terrainMaterial(false), mat = detail ? fine : plain, land = [];
   const col = new THREE.Color(), cc = {};
   const pal = { sand: 0xf0c58c, grass: 0x7f8f45, grass2: 0x9a9a4a, rock: 0xb0645a, rock2: 0x8d4d58, rock3: 0xcf8264, snow: 0xffe6da, bed: 0x3c6f78 };
   for (const k in pal) cc[k] = new THREE.Color(pal[k]);
@@ -223,25 +225,26 @@ export function buildWorld(scene) {
         const ux = P[1][0] - P[0][0], uy = P[1][1] - P[0][1], uz = P[1][2] - P[0][2], vx = P[2][0] - P[0][0], vy = P[2][1] - P[0][1], vz = P[2][2] - P[0][2];
         const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, up = ny / Math.hypot(nx, ny, nz);
         const h = (P[0][1] + P[1][1] + P[2][1]) / 3, r = hash(i * 2 + (t[1] & 1), j), n = noise(P[0][0] / 260, P[0][2] / 260);
-        if (h < 0.5) col.copy(cc.bed);
-        else if (h < 9 + n * 8 && up > 0.75) col.copy(cc.sand);
-        else if (up > 0.80 && h < 330 + n * 160) col.copy(cc.grass).lerp(cc.grass2, r * 0.7 + n * 0.3);
-        else if (h > 500 + n * 130 && up > 0.36) col.copy(cc.snow);
+        let rough = 0.88; // Fels
+        if (h < 0.5) { col.copy(cc.bed); rough = 0.3; }
+        else if (h < 9 + n * 8 && up > 0.75) { col.copy(cc.sand); const wet = 1 - sstep(1.5, 6.5, h); rough = 0.95 - wet * 0.68; col.multiplyScalar(1 - wet * 0.35); } // nasser Sand glänzt
+        else if (up > 0.80 && h < 330 + n * 160) { col.copy(cc.grass).lerp(cc.grass2, r * 0.7 + n * 0.3); rough = 1; }
+        else if (h > 500 + n * 130 && up > 0.36) { col.copy(cc.snow); rough = 0.42; }
         else { const band = Math.floor((h + n * 60) / 46) % 3; col.copy(cc.rock).lerp(band === 1 ? cc.rock3 : cc.rock2, band ? 0.4 : 0); }
         const cut = (CUT[q[t[0]]] + CUT[q[t[1]]] + CUT[q[t[2]]]) / 3; // Rinnen dunkel und bewachsen, Grate hell und kahl
         if (h > 14) { if (cut < -0.12 && up > 0.6 && h < 420) col.lerp(cc.grass, Math.min(0.75, -cut * 1.6)); else if (cut > 0.1 && up < 0.86) col.lerp(cc.rock3, Math.min(0.75, cut * 1.3)); col.multiplyScalar(1 + Math.max(-0.42, Math.min(0.34, cut * 0.6))); }
         col.multiplyScalar(0.9 + r * 0.2);
         const s = (sh[q[t[0]]] + sh[q[t[1]]] + sh[q[t[2]]]) / 3;
         if (s > 0) { cc.t ||= new THREE.Color(); cc.t.copy(col).multiply(shade); col.lerp(cc.t, s * 0.75); }
-        for (const p of P) { pos.push(p[0], p[1], p[2]); cols.push(Math.min(255, col.r * 255), Math.min(255, col.g * 255), Math.min(255, col.b * 255)); }
+        for (const p of P) { pos.push(p[0], p[1], p[2]); cols.push(Math.min(255, col.r * 255), Math.min(255, col.g * 255), Math.min(255, col.b * 255), rough * 255); }
       }
     }
     if (!pos.length) continue;
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    g.setAttribute('color', new THREE.BufferAttribute(new Uint8Array(cols), 3, true));
+    g.setAttribute('color', new THREE.BufferAttribute(new Uint8Array(cols), 4, true));
     g.computeBoundingSphere();
-    const m = new THREE.Mesh(g, mat); m.matrixAutoUpdate = false; scene.add(m);
+    const m = new THREE.Mesh(g, mat); m.matrixAutoUpdate = false; scene.add(m); land.push(m);
   }
 
   /* Meer */
@@ -285,10 +288,10 @@ export function buildWorld(scene) {
     for (let i = 0; i < p.count; i++) { const x = Math.round(p.getX(i)), y = Math.round(p.getY(i)), z = Math.round(p.getZ(i)); p.setXYZ(i, x + (hash(x + 500, y * 3 + z) - .5) * 9, y + (hash(y + 90, x * 5 + z) - .3) * 9, z + (hash(z + 70, x * 7 + y) - .5) * 9); }
     const c = []; for (let i = 0; i < p.count; i += 3) { col.copy(Math.floor((p.getY(i) + 200) / 26) % 2 ? cc.rock : cc.rock3).multiplyScalar(.85); for (let q = 0; q < 3; q++) c.push(col.r, col.g, col.b); }
     g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3));
-    const m = new THREE.Mesh(g, mat); m.position.set(a.x, a.y - 10, a.z); m.rotation.y = Math.atan2(a.tx, a.tz); scene.add(m);
+    const m = new THREE.Mesh(g, mat); m.position.set(a.x, a.y - 10, a.z); m.rotation.y = Math.atan2(a.tx, a.tz); scene.add(m); land.push(m);
     const legs = new THREE.CylinderGeometry(a.tube, a.tube * 1.25, 40, 6); // Füsse reichen unter Wasser
     legs.setAttribute('color', new THREE.Float32BufferAttribute(new Array(legs.attributes.position.count).fill([cc.rock2.r, cc.rock2.g, cc.rock2.b]).flat(), 3));
-    for (const s of [-1, 1]) { const l = new THREE.Mesh(legs, mat); l.position.set(a.x + s * a.r * a.tz, a.y - 28, a.z - s * a.r * a.tx); scene.add(l); }
+    for (const s of [-1, 1]) { const l = new THREE.Mesh(legs, mat); l.position.set(a.x + s * a.r * a.tz, a.y - 28, a.z - s * a.r * a.tx); scene.add(l); land.push(l); }
   }
 
   /* Bäume */
@@ -299,7 +302,7 @@ export function buildWorld(scene) {
     if (Math.abs(ground(x + 12, z) - h) > 8 || Math.abs(ground(x, z + 12) - h) > 8) continue;
     spots.push([x, h, z]);
   }
-  const tree = new THREE.InstancedMesh(new THREE.ConeGeometry(6, 20, 5).translate(0, 8, 0), new THREE.MeshLambertMaterial({ flatShading: true }), spots.length);
+  const tree = new THREE.InstancedMesh(new THREE.ConeGeometry(6, 20, 5).translate(0, 8, 0), new THREE.MeshStandardMaterial({ flatShading: true, roughness: 0.95, envMapIntensity: 0.8 }), spots.length);
   const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), S = new THREE.Vector3(), P = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0);
   spots.forEach(([x, h, z], i) => {
     const s = 0.7 + R() * 0.9; M.compose(P.set(x, h - 1, z), Q.setFromAxisAngle(Y, R() * 6), S.set(s, s * (0.9 + R() * .5), s)); tree.setMatrixAt(i, M);
@@ -316,11 +319,12 @@ export function buildWorld(scene) {
       puffs.push([x + Math.cos(dir) * o + (CR() - .5) * 90, y + (CR() - .3) * 36, z + Math.sin(dir) * o + (CR() - .5) * 90, rad]);
     }
   }
-  const cloud = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshLambertMaterial({ color: 0xffe3d6, emissive: 0x8a5a7a, emissiveIntensity: .55, flatShading: true }), puffs.length);
+  const cloud = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshLambertMaterial({ color: 0xffe3d6, emissive: 0x9a6a8c, emissiveIntensity: .95, flatShading: true }), puffs.length);
   puffs.forEach(([x, y, z, r], i) => { M.compose(P.set(x, y, z), Q.setFromAxisAngle(Y, i), S.set(r * 1.35, r * .62, r * 1.1)); cloud.setMatrixAt(i, M); });
   cloud.frustumCulled = false; scene.add(cloud);
 
   return {
+    setDetail(on) { for (const m of land) m.material = on ? fine : plain; }, // feine Körnung an/aus
     update(t, cam) { time.value = t; sea.position.set(cam.x, 0, cam.z); },
     /** 0..1: wie tief ein Punkt in einer Wolke steckt */
     inCloud(p) { let m = 0; for (const [x, y, z, r] of puffs) { const a = (p.x - x) / (r * 1.3), b = (p.y - y) / (r * .62), c = (p.z - z) / (r * 1.1), d = a * a + b * b + c * c; if (d < 1.3) m = Math.max(m, 1.3 - d); } return Math.min(1, m); },
