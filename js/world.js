@@ -316,6 +316,7 @@ export function buildWorld(scene, renderer, detail = true) {
     setClouds(on) { if (on && canVol && !vol) vol = new Clouds(scene, H, V, SIZE); if (vol) vol.on = on && canVol; if (vol?.on) cloud.layers.disable(0); else cloud.layers.enable(0); },
     /** Spiegelung der echten Umgebung an/aus */
     setProbe(on) { probe.on = on; },
+    get clouds() { return vol; },
     prepare(cam, jet) { probe.update(jet, skyEnv.texture); vol?.prepare(renderer, cam, time.value); },
     update(t, cam) { time.value = t; sea.position.set(cam.x, 0, cam.z); },
     /** 0..1: wie tief ein Punkt in einer Wolke steckt */
