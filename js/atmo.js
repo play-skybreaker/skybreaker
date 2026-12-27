@@ -2,20 +2,22 @@
 //  Rayleigh = Luftmoleküle (streuen Blau stärker als Rot), Mie = Dunst (heller Schein um die Sonne), Ozon (schluckt Gelbgrün, macht den Zenit violett)
 import * as THREE from './three.js';
 
-export const SUN = new THREE.Vector3(0.34, 0.17, -0.92).normalize();
-const AIR = {
-  thick: 3.6,                                   // dichtere Luft als auf der Erde: Abendrot schon bei höherer Sonne
-  ray: [5.8e-6, 13.5e-6, 33.1e-6], hr: 8000,    // Rayleigh pro Meter, Skalenhöhe
-  mie: 9e-6, mieAbs: 1.1, hm: 1300, g: 0.78,  // Dunst
-  ozone: [5.6e-6, 9.1e-6, 0.42e-6],               // mehr als in echt, für kräftiges Violett
- 
-  sun: [1.0, 0.94, 0.86], power: 21,
+/* Tageszeiten. Nur Sonnenstand und Luft sind vorgegeben, die Himmelsfarbe folgt daraus:
+   Steht die Sonne hoch, ist der Weg durch die Luft kurz und das gestreute Blau überwiegt. Steht sie tief, ist das Blau unterwegs verloren gegangen und Rot bleibt übrig. */
+const ray = [5.8e-6, 13.5e-6, 33.1e-6]; // Rayleigh pro Meter für Rot, Grün, Blau (~ 1 / Wellenlänge^4)
+export const TIMES = {
+  morgen: { dir: [-.62, .36, -.75], thick: 1.9, mie: 7e-6, g: .74, ozone: [2.2e-6, 4e-6, .3e-6], sun: [1, .96, .9], power: 19, sat: 1.22, cloud: 1.55, glow: [1, .80, .55], haze: .85, warm: [0xffe2b8, .4], light: 3.2, hemi: [0xb9d0ff, 0x80705f, .55], fill: [0xa9c0ff, .6], shade: 0x9aa6d6, puff: [0xfff0e2, 0x8f9cba] },
+  mittag: { dir: [.42, 1.02, -.62], thick: 1.15, mie: 2.6e-6, g: .76, ozone: [.65e-6, 1.88e-6, .085e-6], sun: [1, .98, .95], power: 15, sat: 1.3, cloud: 2.1, glow: [1, .95, .86], haze: .6, warm: [0xfff4e2, .5], light: 3.3, hemi: [0xb4d4ff, 0x857a62, .5], fill: [0xb4ccff, .4], shade: 0x8fa3d2, puff: [0xffffff, 0x9fb2cc] },
+  // Abend: dichtere Luft und mehr Ozon als auf der Erde, für kräftiges Abendrot und Violett
+  abend: { dir: [.34, .17, -.92], thick: 3.6, mie: 9e-6, g: .78, ozone: [5.6e-6, 9.1e-6, .42e-6], sun: [1, .94, .86], power: 21, sat: 1.32, cloud: 1, glow: [1, .62, .30], haze: 1, warm: [0xffdcae, .5], light: 3.1, hemi: [0xcbb4ff, 0x7a5468, .55], fill: [0x9a9cff, .75], shade: 0xa294c8, puff: [0xffe3d6, 0x8f7196] },
 };
+const AIR = { ray, hr: 8000, mieAbs: 1.1, hm: 1300 }; // Skalenhöhen: Luft reicht hoch, Dunst liegt tief
+export const SUN = new THREE.Vector3(), SUN_COLOR = new THREE.Color();
 const RP = 6.36e6, RA = 6.43e6, W = 128, H = 80;
 
 /** Himmel für jede Blickrichtung vorberechnen. u = Winkel zur Sonne, v = Höhe über dem Horizont (unten feiner) */
 function computeSky() {
-  const out = new Uint16Array(W * H * 4), S = [Math.hypot(SUN.x, SUN.z), SUN.y], half = THREE.DataUtils.toHalfFloat;
+  const S = [Math.hypot(SUN.x, SUN.z), SUN.y], half = THREE.DataUtils.toHalfFloat;
   const exit = (r, mu) => { const b = r * mu, d = b * b - r * r + RA * RA; return -b + Math.sqrt(Math.max(0, d)); };
   const dens = h => [Math.exp(-h / AIR.hr), Math.exp(-h / AIR.hm), Math.max(0, 1 - Math.abs(h - 25000) / 15000)];
   // optische Tiefe Richtung Sonne, nach Höhe und Sonnenwinkel tabelliert
@@ -43,24 +45,29 @@ function computeSky() {
     const o = (y * W + x) * 4; let lum = 0; const q = [0, 0, 0];
     for (let c = 0; c < 3; c++) q[c] = AIR.sun[c] * AIR.power * (col[c] + ms[c] * .9);
     for (let c = 0; c < 3; c++) q[c] = Math.pow(1 - Math.exp(-q[c]), 1 / 2.2); // Belichtung wie bei einer Kamera
-    lum = q[0] * .3 + q[1] * .55 + q[2] * .15; for (let c = 0; c < 3; c++) out[o + c] = half(Math.max(0, Math.min(1, lum + (q[c] - lum) * 1.32)));
+    lum = q[0] * .3 + q[1] * .55 + q[2] * .15; for (let c = 0; c < 3; c++) out[o + c] = half(Math.max(0, Math.min(1, lum + (q[c] - lum) * AIR.sat)));
     out[o + 3] = half(1);
   }
   look(0, S[1], sd); const sun = [0, 1, 2].map(c => AIR.sun[c] * Math.exp(-tau(sd, c)));
-  return { out, sun };
+  return { sun };
 }
-const sky = computeSky();
-/** Farbe des direkten Sonnenlichts nach dem Weg durch die Luft, auf Helligkeit 1 gebracht */
-export const SUN_COLOR = (() => { const m = Math.max(...sky.sun); return new THREE.Color().setRGB(...sky.sun.map(v => v / m), THREE.LinearSRGBColorSpace); })();
-export const skyLUT = new THREE.DataTexture(sky.out, W, H, THREE.RGBAFormat, THREE.HalfFloatType);
-skyLUT.minFilter = skyLUT.magFilter = THREE.LinearFilter; skyLUT.wrapS = skyLUT.wrapT = THREE.ClampToEdgeWrapping; skyLUT.needsUpdate = true;
+const out = new Uint16Array(W * H * 4);
+export const skyLUT = new THREE.DataTexture(out, W, H, THREE.RGBAFormat, THREE.HalfFloatType);
+skyLUT.minFilter = skyLUT.magFilter = THREE.LinearFilter; skyLUT.wrapS = skyLUT.wrapT = THREE.ClampToEdgeWrapping;
+// Gemeinsame Werte für alle Shader. Als Float32Array, damit Three.js sie beim Klonen der Materialien nicht kopiert, sondern teilt.
+export const AIR_U = { skyLUT: { value: skyLUT }, SUND: { value: new Float32Array(3) }, glow: { value: new Float32Array(4) } }, CLOUD_GAIN = { value: 1 };
+/** Tageszeit setzen: rechnet Himmel, Sonnenfarbe und Luft neu */
+export function setTime(name) {
+  const T = TIMES[name] || TIMES.abend; Object.assign(AIR, T); SUN.set(...T.dir).normalize(); AIR_U.SUND.value.set([SUN.x, SUN.y, SUN.z]); AIR_U.glow.value.set([...T.glow, T.haze]); CLOUD_GAIN.value = T.cloud;
+  const { sun } = computeSky(), m = Math.max(...sun); SUN_COLOR.setRGB(...sun.map(v => v / m), THREE.LinearSRGBColorSpace).lerp(new THREE.Color(T.warm[0]), T.warm[1]); skyLUT.needsUpdate = true; return T;
+}
 
 const f = v => v.toFixed(5);
 export const SKY_GLSL = `
 uniform sampler2D skyLUT;
-const vec3 SUND = vec3(${f(SUN.x)},${f(SUN.y)},${f(SUN.z)});
+uniform vec3 SUND; uniform vec4 glow; // Sonnenrichtung; Farbe des Sonnenscheins und Dunstmenge
 vec3 skyCol(vec3 d){ // Himmel in Blickrichtung
-  d = normalize(d); float c = dot(normalize(d.xz + vec2(1e-5)), vec2(${f(SUN.x / Math.hypot(SUN.x, SUN.z))},${f(SUN.z / Math.hypot(SUN.x, SUN.z))}));
+  d = normalize(d); float c = dot(normalize(d.xz + vec2(1e-5)), normalize(SUND.xz));
   vec2 uv = vec2(sqrt(clamp(.5 - .5 * c, 0., 1.)), sqrt(max(d.y, 0.)));
   return texture2D(skyLUT, uv * vec2(${f((W - 1) / W)},${f((H - 1) / H)}) + vec2(${f(.5 / W)},${f(.5 / H)})).rgb;
 }
@@ -70,10 +77,10 @@ vec3 air(vec3 col, vec3 dir, float dist, float y0){
   float y1 = y0 + dir.y * dist, dy = y1 - y0;
   vec2 hs = vec2(3200., 520.), a = exp(-max(vec2(y0), 0.) / hs), b = exp(-max(vec2(y1), 0.) / hs);
   vec2 od = abs(dy) > 1. ? hs * abs(a - b) / abs(dy) * dist : a * dist;
-  vec3 T = exp(-(vec3(.022,.046,.092) * od.x + vec3(.088,.092,.100) * od.y) * .001) * exp(-pow(dist / 11500., 4.));
+  vec3 T = exp(-(vec3(.022,.046,.092) * od.x + vec3(.088,.092,.100) * od.y) * .001 * glow.a) * exp(-pow(dist / 11500., 4.));
   float s = max(dot(dir, SUND), 0.);
   vec3 haze = skyCol(vec3(dir.x, max(dir.y, 0.) * .5 + .012, dir.z));
-  haze += vec3(1.,.62,.30) * pow(s, 9.) * .10; // Dunst leuchtet zur Sonne hin
+  haze += glow.rgb * pow(s, 9.) * .10; // Dunst leuchtet zur Sonne hin
   return sqrt(mix(haze * haze, col * col, T));
 }`;
 
@@ -83,4 +90,4 @@ C.fog_pars_vertex = '#ifdef USE_FOG\nvarying vec3 vFogDir;\n#endif';
 C.fog_vertex = '#ifdef USE_FOG\nvFogDir = transpose(mat3(viewMatrix)) * mvPosition.xyz;\n#endif';
 C.fog_pars_fragment = `#ifdef USE_FOG\nvarying vec3 vFogDir;\n${SKY_GLSL}\n#endif`;
 C.fog_fragment = '#ifdef USE_FOG\n{ float fd = length(vFogDir); gl_FragColor.rgb = air(gl_FragColor.rgb, vFogDir / fd, fd, cameraPosition.y); }\n#endif';
-for (const k in THREE.ShaderLib) if (THREE.ShaderLib[k].uniforms.fogColor) THREE.ShaderLib[k].uniforms.skyLUT = { value: skyLUT };
+for (const k in THREE.ShaderLib) if (THREE.ShaderLib[k].uniforms.fogColor) Object.assign(THREE.ShaderLib[k].uniforms, AIR_U);

@@ -1,7 +1,7 @@
 // Volumenwolken: Lichtstrahlen laufen schrittweise durch ein 3D-Rauschfeld (Raymarching).
 // Gerechnet wird in einem Drittel der Auflösung, danach weich vergrössert und mit Tiefe ins Bild gesetzt, damit Berge und Jets sie richtig verdecken.
 import * as THREE from './three.js';
-import { SUN, SUN_COLOR, SKY_GLSL, skyLUT } from './atmo.js';
+import { SUN_COLOR, SKY_GLSL, AIR_U, CLOUD_GAIN } from './atmo.js';
 
 const Y0 = 610, Y1 = 1260, N = 64, SHAPE = 1500, DETAIL = 310, COVER = 8200; // Wolkenschicht in m, Kachelgrössen in m
 
@@ -52,9 +52,9 @@ export class Clouds {
     const cam = { camW: { value: new THREE.Matrix4() }, lens: { value: new THREE.Vector2() }, eye: { value: new THREE.Vector3() } }, time = this.time = { value: 0 }; this.cam = cam;
     const vert = 'out vec2 s; void main(){ s = position.xy; gl_Position = vec4(position.xy, 0., 1.); }';
     // 1) Raymarching. Ergebnis: R = Sonnenlicht, G = Himmelslicht, B = Entfernung, A = Deckkraft (alles mit A gewichtet)
-    this.march = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, depthTest: false, depthWrite: false, uniforms: { vol: { value: vol }, land: { value: land }, time, ...cam }, vertexShader: vert,
+    this.march = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, depthTest: false, depthWrite: false, uniforms: { vol: { value: vol }, land: { value: land }, time, SUND: AIR_U.SUND, ...cam }, vertexShader: vert,
       fragmentShader: `precision highp float; precision highp sampler3D; in vec2 s; out vec4 o; uniform sampler3D vol; uniform sampler2D land; uniform float time; uniform mat4 camW; uniform vec2 lens; uniform vec3 eye;
-        const vec3 SUND = vec3(${f(SUN.x)},${f(SUN.y)},${f(SUN.z)}); ${DENSITY}
+        uniform vec3 SUND; ${DENSITY}
         float hg(float c, float g){ return (1. - g * g) / pow(1. + g * g - 2. * g * c, 1.5); }
         float shade(vec3 p){ // wie viel Wolke liegt zwischen hier und der Sonne
           float t = 0.; t += density(p + SUND * 22., false) * 40.; t += density(p + SUND * 68., false) * 62.; t += density(p + SUND * 150., false) * 110.; t += density(p + SUND * 320., false) * 200.; return t * .020; }
@@ -82,15 +82,14 @@ export class Clouds {
           float far = 1. - smoothstep(6000., 8600., dist / max(1. - T, 1e-3)); o = vec4(sunL, skyL, dist * .001, 1. - T) * far; }` }));
     this.march.frustumCulled = false; this.pass = new THREE.Scene(); this.pass.add(this.march); this.flat = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
     // 2) Ins Bild setzen
-    const sun = SUN_COLOR.clone().lerp(new THREE.Color(0xffdcae), .5);
-    this.quad = new THREE.Mesh(this.march.geometry, new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, uniforms: { map: { value: this.rt.texture }, texel: { value: new THREE.Vector2() }, vp: { value: new THREE.Matrix4() }, sun: { value: new THREE.Vector3(sun.r, sun.g, sun.b) }, skyLUT: { value: skyLUT }, ...cam }, vertexShader: vert,
-      fragmentShader: `precision highp float; in vec2 s; out vec4 o; uniform sampler2D map; uniform vec2 texel; uniform mat4 vp, camW; uniform vec2 lens; uniform vec3 eye, sun; ${SKY_GLSL.replaceAll('texture2D', 'texture')}
+    this.quad = new THREE.Mesh(this.march.geometry, new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, uniforms: { map: { value: this.rt.texture }, texel: { value: new THREE.Vector2() }, vp: { value: new THREE.Matrix4() }, sun: { value: SUN_COLOR }, gain: CLOUD_GAIN, ...AIR_U, ...cam }, vertexShader: vert,
+      fragmentShader: `precision highp float; in vec2 s; out vec4 o; uniform sampler2D map; uniform vec2 texel; uniform mat4 vp, camW; uniform vec2 lens; uniform vec3 eye, sun; uniform float gain; ${SKY_GLSL.replaceAll('texture2D', 'texture')}
         void main(){
           vec2 uv = s * .5 + .5; vec4 c = (texture(map, uv + texel * vec2(-.9, -.9)) + texture(map, uv + texel * vec2(.9, -.9)) + texture(map, uv + texel * vec2(-.9, .9)) + texture(map, uv + texel * vec2(.9, .9))) * .25;
           if (c.a < .012) discard;
           vec3 d = normalize(mat3(camW) * vec3(s * lens, -1.)); float t = c.b / c.a * 1000.;
           vec3 up = pow(skyCol(vec3(d.x, .55, d.z)), vec3(2.2)), lit = sun * (c.r / c.a) * 1.35 + (up * .85 + vec3(.05,.03,.06)) * (c.g / c.a);
-          vec3 col = pow(1. - exp(-lit * 1.25), vec3(1. / 2.2)); col = air(col, d, t, eye.y);
+          vec3 col = pow(1. - exp(-lit * 1.25 * gain), vec3(1. / 2.2)); col = air(col, d, t, eye.y);
           vec4 q = vp * vec4(eye + d * t, 1.); gl_FragDepth = clamp(q.z / q.w * .5 + .5, 0., 1.);
           o = vec4(col * c.a, c.a); }` }));
     this.quad.frustumCulled = false; this.quad.renderOrder = -5; scene.add(this.quad); this.size = new THREE.Vector2();

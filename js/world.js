@@ -1,10 +1,10 @@
 // Karte: Himmel, Dunst, Inseln, Meer, Wolken, Bäume, Felsbögen + Höhenabfrage für Kollisionen
 import * as THREE from './three.js';
-import { SUN, SUN_COLOR, SKY_GLSL, skyLUT } from './atmo.js';
+import { SUN, SUN_COLOR, SKY_GLSL, AIR_U, setTime } from './atmo.js';
 import { Clouds } from './clouds.js';
 import { erode } from './erosion.js';
 import { skyEnvironment, grainShared } from './pbr.js';
-import { splatMaps, splatMaterial, LIGHT } from './splat.js';
+import { splatMaps, splatMaterial, shadeU, LIGHT } from './splat.js';
 
 export const SIZE = 10000, N = 500, CELL = SIZE / N, EDGE = 4300, CEIL = 1700;
 
@@ -146,46 +146,30 @@ const glf = v => v.toFixed(5), waveCall = f => WAVES.map(w => `${f}(vec2(${glf(w
 
 /* ---------- Szene aufbauen ---------- */
 export function buildWorld(scene, renderer, detail = true) {
-  scene.environment = skyEnvironment(renderer, SKY_GLSL, skyLUT); // Himmel beleuchtet und spiegelt sich in allen PBR-Materialien
   scene.fog = new THREE.FogExp2(0xffffff, 0.0001); // schaltet die Luftperspektive aus atmo.js in allen Materialien ein
-  scene.add(new THREE.HemisphereLight(0xcbb4ff, 0x7a5468, 0.55));
-  const sun = new THREE.DirectionalLight(SUN_COLOR.clone().lerp(new THREE.Color(0xffdcae), .5), 3.1); sun.position.copy(SUN); scene.add(sun);
-  const fill = new THREE.DirectionalLight(0x9a9cff, 0.75); fill.position.set(-0.75, 0.42, 0.5); scene.add(fill); // kühles Gegenlicht, damit Rinnen auch im Schatten sichtbar sind
+  const hemi = new THREE.HemisphereLight(), sun = new THREE.DirectionalLight(), fill = new THREE.DirectionalLight(); fill.position.set(-0.75, 0.42, 0.5); scene.add(hemi, sun, fill); // fill: kühles Gegenlicht, damit Rinnen auch im Schatten sichtbar sind
 
   const time = { value: 0 };
   const sky = new THREE.Mesh(new THREE.SphereGeometry(100, 32, 16), new THREE.ShaderMaterial({
-    side: THREE.BackSide, depthWrite: false, depthTest: false, uniforms: { time, skyLUT: { value: skyLUT } },
+    side: THREE.BackSide, depthWrite: false, depthTest: false, uniforms: { time, ...AIR_U },
     vertexShader: `varying vec3 d; void main(){ d = position; vec4 p = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.0); gl_Position = p; }`,
     fragmentShader: `varying vec3 d; uniform float time; ${SKY_GLSL}
       float h2(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453); }
       float n2(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h2(i),h2(i+vec2(1,0)),f.x), mix(h2(i+vec2(0,1)),h2(i+vec2(1,1)),f.x), f.y); }
       void main(){ vec3 n = normalize(d); vec3 c = skyCol(n);
         float s = dot(n, SUND);
-        c = mix(c, vec3(1.0,0.93,0.74), smoothstep(0.9983, 0.9988, s));
+        c = mix(c, mix(vec3(1., .99, .93), glow.rgb, .18), smoothstep(0.9983, 0.9988, s));
         if (n.y > 0.02) { vec2 q = n.xz / (n.y + 0.12); q = vec2(q.x*0.8 + q.y*0.2, q.y*3.2) + time*0.004;
           float w = n2(q)*0.55 + n2(q*2.3)*0.3 + n2(q*5.1)*0.15;
           float m = smoothstep(0.56, 0.80, w) * smoothstep(0.02, 0.16, n.y) * smoothstep(0.9, 0.4, n.y);
-          c = mix(c, mix(c * 1.12 + vec3(0.05,0.02,0.03), vec3(1.0,0.78,0.56), max(s,0.0) * 0.8), m*0.6); }
+          c = mix(c, mix(c * 1.12 + vec3(0.05,0.02,0.03), mix(vec3(1.), glow.rgb, .6), max(s,0.0) * 0.8), m*0.6); }
         c += (h2(gl_FragCoord.xy) - 0.5) / 255.0; // gegen sichtbare Farbstufen
         gl_FragColor = vec4(c, 1.0); }`,
   }));
   sky.frustumCulled = false; sky.renderOrder = -10; scene.add(sky);
 
-  /* Gelände: Schlagschatten der tiefen Sonne einmalig vorberechnen */
-  const sh = new Float32Array(V * V), sx = SUN.x / Math.hypot(SUN.x, SUN.z), sz = SUN.z / Math.hypot(SUN.x, SUN.z), slope = SUN.y / Math.hypot(SUN.x, SUN.z);
-  for (let j = 0; j < V; j++) for (let i = 0; i < V; i++) {
-    const h = H[j * V + i]; if (h < -14) continue;
-    let block = -1e9;
-    for (let s = 2; s < 100; s += 1 + s * 0.12) {
-      const a = Math.round(i + sx * s), b = Math.round(j + sz * s);
-      if (a < 0 || b < 0 || a > N || b > N) break;
-      block = Math.max(block, H[b * V + a] - h - s * CELL * slope);
-    }
-    sh[j * V + i] = sstep(-6, 22, block);
-  }
   const maps = splatMaps(V, CELL, SIZE, H, RAIN, CUT, noise), fine = splatMaterial(true, maps, V, CELL, SIZE), plain = splatMaterial(false, maps, V, CELL, SIZE), mat = detail ? fine : plain, land = [];
-  const col = new THREE.Color(), cc = {};
-  const shade = new THREE.Color(0xa294c8);
+  const col = new THREE.Color();
   const CH = 50, L = 255 / LIGHT;
   for (let cj = 0; cj < N; cj += CH) for (let ci = 0; ci < N; ci += CH) {
     const pos = [], cols = [];
@@ -199,8 +183,6 @@ export function buildWorld(scene, renderer, detail = true) {
         const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, up = ny / Math.hypot(nx, ny, nz);
         const h = (P[0][1] + P[1][1] + P[2][1]) / 3, r = hash(i * 2 + (t[1] & 1), j), cut = (CUT[q[t[0]]] + CUT[q[t[1]]] + CUT[q[t[2]]]) / 3;
         col.setScalar((0.9 + r * 0.2) * (h > 14 ? 1 + Math.max(-0.42, Math.min(0.34, cut * 0.6)) : 1)); // nur Licht: Rinnen dunkel, Grate hell; die Farbe kommt aus splat.js
-        const s = (sh[q[t[0]]] + sh[q[t[1]]] + sh[q[t[2]]]) / 3;
-        if (s > 0) { cc.t ||= new THREE.Color(); cc.t.copy(col).multiply(shade); col.lerp(cc.t, s * 0.75); }
         for (const p of P) { pos.push(p[0], p[1], p[2]); cols.push(Math.min(255, col.r * L), Math.min(255, col.g * L), Math.min(255, col.b * L), 255); }
       }
     }
@@ -212,12 +194,23 @@ export function buildWorld(scene, renderer, detail = true) {
     const m = new THREE.Mesh(g, mat); m.matrixAutoUpdate = false; scene.add(m); land.push(m);
   }
 
+  /** Schlagschatten der Berge für den aktuellen Sonnenstand */
+  function castShadows() {
+    const flat = Math.hypot(SUN.x, SUN.z), sx = SUN.x / flat, sz = SUN.z / flat, slope = SUN.y / flat, B = maps[1].image.data;
+    for (let j = 0; j < V; j++) for (let i = 0; i < V; i++) {
+      const h = H[j * V + i]; if (h < -14) continue; let block = -1e9;
+      for (let s = 2; s < 100; s += 1 + s * 0.12) { const a = Math.round(i + sx * s), b = Math.round(j + sz * s); if (a < 0 || b < 0 || a > N || b > N) break; block = Math.max(block, H[b * V + a] - h - s * CELL * slope); }
+      B[(j * V + i) * 4 + 3] = sstep(-6, 22, block) * 255;
+    }
+    maps[1].needsUpdate = true;
+  }
+
   /* Meer */
   const dep = new Uint8Array(V * V);
   for (let i = 0; i < dep.length; i++) dep[i] = Math.max(0, Math.min(255, (H[i] + 40) / 50 * 255));
   const depth = new THREE.DataTexture(dep, V, V, THREE.RedFormat); depth.minFilter = depth.magFilter = THREE.LinearFilter; depth.unpackAlignment = 1; depth.needsUpdate = true;
   const sea = new THREE.Mesh(seaDisc(), new THREE.ShaderMaterial({
-    uniforms: { time, depth: { value: depth }, grain: { value: grainShared() }, skyLUT: { value: skyLUT } },
+    uniforms: { time, depth: { value: depth }, grain: { value: grainShared() }, ...AIR_U },
     vertexShader: `varying vec3 w; varying vec2 p0; varying float lift, calm; uniform float time; uniform sampler2D depth; vec3 q; vec2 P; float far, R;
       // Gerstner-Welle: Punkte kreisen, dadurch werden Kämme spitz und Täler flach
       void wave(vec2 d, float k, float a, float o){ float f = k * dot(d, P) - o * time, s = a * (1. - smoothstep(.25, .75, R * k * .3)); q.y += s * sin(f); q.xz += d * s * .85 * cos(f); }
@@ -255,12 +248,12 @@ export function buildWorld(scene, renderer, detail = true) {
         // Sonnenglanz (GGX)
         vec3 hv = normalize(v + SUND); float a2 = rough * rough; a2 *= a2; float nh = max(dot(n, hv), 0.), q = nh * nh * (a2 - 1.) + 1.;
         float ggx = a2 / (3.1416 * q * q) / (4. * max(nv, .12)), F = .02 + .98 * pow(1. - max(dot(hv, v), 0.), 5.);
-        c += vec3(1.,.66,.36) * min(ggx * F * .55, 1.6);
+        c += glow.rgb * vec3(1., 1.05, 1.15) * min(ggx * F * .55, 1.6);
         // Schaum: Kämme, die sich überschlagen, und Brandung am Ufer
         float bub = r2.z * .6 + r1.z * .4, crest = smoothstep(.115, .24, fold + (bub - .5) * .22) * smoothstep(.35, .62, bub) * near;
         float surf = smoothstep(.35, .8, sin(d * 1.05 + time * 1.25 + r3.z * 9. + bub * 2.) * .5 + .5) * smoothstep(-9., -1., d) * smoothstep(.30, .55, bub + smoothstep(-6., -1., d) * .3);
         float foam = max(max(crest * .85, surf), smoothstep(-2.2, -.6, d));
-        c = mix(c, vec3(1.,.88,.80), foam * .68 * exp(-dist * .0003));
+        c = mix(c, mix(vec3(1.), glow.rgb, .3), foam * .68 * exp(-dist * .0003));
         c = air(c, -v, dist, cameraPosition.y);
         gl_FragColor = vec4(c, 1.); }`,
   }));
@@ -309,6 +302,12 @@ export function buildWorld(scene, renderer, detail = true) {
   let vol = null; const canVol = Clouds.supported(renderer);
 
   return {
+    /** Tageszeit: Himmel, Licht, Spiegelungen und Schatten passen immer zusammen */
+    setTime(name) {
+      const T = setTime(name); sun.color.copy(SUN_COLOR); sun.intensity = T.light; sun.position.copy(SUN); hemi.color.set(T.hemi[0]); hemi.groundColor.set(T.hemi[1]); hemi.intensity = T.hemi[2]; fill.color.set(T.fill[0]); fill.intensity = T.fill[1];
+      shadeU.value.set(T.shade); cloud.material.color.set(T.puff[0]); cloud.material.emissive.set(T.puff[1]); castShadows();
+      scene.environment?.dispose(); scene.environment = skyEnvironment(renderer, SKY_GLSL, AIR_U); // Himmel beleuchtet und spiegelt sich in allen PBR-Materialien
+    },
     setDetail(on) { for (const m of land) m.material = on ? fine : plain; }, // feine Körnung an/aus
     /** Volumenwolken an/aus; ohne sie erscheinen die einfachen Wolken */
     setClouds(on) { if (on && canVol && !vol) vol = new Clouds(scene, H, V, SIZE); if (vol) vol.on = on && canVol; cloud.visible = !vol?.on; },

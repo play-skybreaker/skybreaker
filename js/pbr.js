@@ -2,14 +2,14 @@
 import * as THREE from './three.js';
 
 /** Himmel als Umgebungslicht vorberechnen; skyGLSL liefert skyCol(richtung) in Bildschirmfarben */
-export function skyEnvironment(renderer, skyGLSL, lut) {
-  const s = new THREE.Scene(), m = new THREE.Mesh(new THREE.SphereGeometry(10, 48, 24), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, uniforms: { skyLUT: { value: lut } },
+export function skyEnvironment(renderer, skyGLSL, uniforms) {
+  const s = new THREE.Scene(), m = new THREE.Mesh(new THREE.SphereGeometry(10, 48, 24), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, uniforms,
     vertexShader: 'varying vec3 d; void main(){ d = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
     fragmentShader: `varying vec3 d; ${skyGLSL}
       void main(){ vec3 n = normalize(d); vec3 c = pow(skyCol(vec3(n.x, max(n.y, 0.), n.z)), vec3(2.2));
         vec3 low = mix(vec3(0.045,0.05,0.10), c * vec3(0.30,0.26,0.34), smoothstep(-0.55, 0.0, n.y)); // Meer und Land von unten
         c = mix(low, c, smoothstep(-0.04, 0.03, n.y));
-        c += vec3(1.0,0.55,0.22) * (smoothstep(0.985, 0.999, dot(n, SUND)) * 4.5 + pow(max(dot(n, SUND), 0.), 24.) * 0.8);
+        c += glow.rgb * vec3(1., .89, .75) * (smoothstep(0.985, 0.999, dot(n, SUND)) * 4.5 + pow(max(dot(n, SUND), 0.), 24.) * 0.8);
         gl_FragColor = vec4(c, 1.); }` }));
   s.add(m); const g = new THREE.PMREMGenerator(renderer), t = g.fromScene(s, 0, 0.1, 50).texture; g.dispose(); m.geometry.dispose(); m.material.dispose(); return t;
 }

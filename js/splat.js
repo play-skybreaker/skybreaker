@@ -27,7 +27,7 @@ function layers() {
   const t = new THREE.DataArrayTexture(d, n, n, make.length); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true; return t;
 }
 
-/** Karte aus Höhe, Steigung und Regen-Simulation: A = Sand, Gras, Geröll, Schnee; B = Erde, Bach, Fels-Aufschluss */
+/** Karte aus Höhe, Steigung und Regen-Simulation: A = Sand, Gras, Geröll, Schnee; B = Erde, Bach, Fels, Schlagschatten (kommt aus world.js) */
 export function splatMaps(V, CELL, SIZE, H, RAIN, CUT, noise) {
   const A = new Uint8Array(V * V * 4), B = new Uint8Array(V * V * 4), S = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
   for (let j = 0; j < V; j++) for (let i = 0; i < V; i++) {
@@ -43,7 +43,7 @@ export function splatMaps(V, CELL, SIZE, H, RAIN, CUT, noise) {
     const earth = land * (1 - snow) * Math.min(1, S(14, 60, silt) * .55 * S(.7, .85, up) + S(.62, .8, q) * .75 * S(.72, .84, up) + S(40, 160, flow) * .5 * S(.6, .8, up));
     grass *= 1 - earth * .75; scree *= 1 - grass * .45; sand *= 1 - snow;
     const c = v => Math.round(Math.max(0, Math.min(1, v)) * 255);
-    A[k * 4] = c(sand); A[k * 4 + 1] = c(grass); A[k * 4 + 2] = c(scree); A[k * 4 + 3] = c(snow); B[k * 4] = c(earth); B[k * 4 + 1] = c(brook); B[k * 4 + 2] = c(1 - S(.66, .84, up)); B[k * 4 + 3] = 255;
+    A[k * 4] = c(sand); A[k * 4 + 1] = c(grass); A[k * 4 + 2] = c(scree); A[k * 4 + 3] = c(snow); B[k * 4] = c(earth); B[k * 4 + 1] = c(brook); B[k * 4 + 2] = c(1 - S(.66, .84, up)); 
   }
   return [A, B].map(d => { const t = new THREE.DataTexture(d, V, V); t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true; return t; });
 }
@@ -56,20 +56,21 @@ const C = (k, t) => `mix(${v3(PAL[k][0])}, ${v3(PAL[k][1])}, ${t})`;
 /** Material fürs Gelände. Die Eckfarbe ist nur noch Licht (Schatten, Rinnen, Facetten), geteilt durch LIGHT. */
 export const LIGHT = 1.7;
 let tex;
+export const shadeU = { value: new THREE.Color() }; // Farbton im Schlagschatten
 export function splatMaterial(detail, maps, V, CELL, SIZE) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: .9, metalness: 0, envMapIntensity: .75 });
   m.onBeforeCompile = s => {
-    Object.assign(s.uniforms, { splatA: { value: maps[0] }, splatB: { value: maps[1] }, grain: { value: grainShared() } }); if (detail) s.uniforms.ground = { value: tex ||= layers() };
+    Object.assign(s.uniforms, { splatA: { value: maps[0] }, splatB: { value: maps[1] }, grain: { value: grainShared() }, shadeU }); if (detail) s.uniforms.ground = { value: tex ||= layers() };
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW;').replace('#include <project_vertex>', '#include <project_vertex>\nvW = (modelMatrix * vec4(transformed, 1.)).xyz;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-      varying vec3 vW; uniform sampler2D splatA, splatB, grain; float gR = .9, gF = 0.; vec3 gN = vec3(0.);
+      varying vec3 vW; uniform sampler2D splatA, splatB, grain; uniform vec3 shadeU; float gR = .9, gF = 0.; vec3 gN = vec3(0.);
       ${detail ? `uniform mediump sampler2DArray ground;
       // Zwei Kachelgrössen übereinander, damit sich nichts sichtbar wiederholt
       vec4 lay2(vec2 p, vec2 dx, vec2 dy){ vec4 a = textureGrad(ground, vec3(p, 5.), dx, dy), b = textureGrad(ground, vec3(p * .27 + .31, 5.), dx * .27, dy * .27); return vec4(a.xy - .5 + (b.xy - .5) * 1.1, mix(a.zw, b.zw, .5)); }
       vec4 lay(vec2 p, vec2 dx, vec2 dy, float l){ vec4 a = textureGrad(ground, vec3(p, l), dx, dy), b = textureGrad(ground, vec3(p.yx * .23 + .31, l), dx.yx * .23, dy.yx * .23); return vec4(a.xy - .5 + (b.yx - .5) * .7, mix(a.zw, b.zw, .42)); }` : ''}`)
       .replace('#include <color_fragment>', `{
         vec3 fn = normalize(cross(dFdx(vW), dFdy(vW))); vec2 suv = ((vW.xz + ${(SIZE / 2).toFixed(1)}) / ${CELL.toFixed(1)} + .5) / ${V.toFixed(1)};
-        vec4 A = texture2D(splatA, suv); vec3 B = texture2D(splatB, suv).xyz; float big = texture2D(grain, vW.xz / 1900.).z, mid = ${detail ? 'texture2D(grain, vW.zx / 420. + .4).z' : 'big'};
+        vec4 A = texture2D(splatA, suv); vec4 B4 = texture2D(splatB, suv); vec3 B = B4.xyz; float big = texture2D(grain, vW.xz / 1900.).z, mid = ${detail ? 'texture2D(grain, vW.zx / 420. + .4).z' : 'big'};
         float steep = smoothstep(.80, .60, abs(fn.y)); gF = exp(-vViewPosition.z * .0011);
         A.xy *= 1. - steep * .85; A.x *= smoothstep(48., 32., vW.y); B.x *= 1. - steep * .7; A.w *= 1. - smoothstep(.36, .2, abs(fn.y));
         float rock = max(max(0., 1. - A.x - A.y - A.z - A.w - B.x), steep * .85 * (1. - A.w * .92));
@@ -102,7 +103,7 @@ export function splatMaterial(detail, maps, V, CELL, SIZE) {
         gN = vec3(Ls.x, 0., Ls.y) * a.x * .5 + vec3(Lg.x, 0., Lg.y) * a.y * .9 + vec3(Lc.x, 0., Lc.y) * a.z * 1.2 + vec3(Lw.x, 0., Lw.y) * a.w * .6 + vec3(Le.x, 0., Le.y) * b.x + nR * b.y * 1.25;
         float shore = smoothstep(6.5, 1.5, vW.y + (hh - .5) * 2.), wet = max(shore, B.y * smoothstep(.75, .35, hh * .6 + .2)); // Nässe sammelt sich in Vertiefungen
         c *= 1. - wet * .38; gR = mix(gR, .34, wet * .8); c = mix(c, ${v3(0x3f6f86)}, smoothstep(.45, .95, B.y) * .6); c = mix(c, ${v3(0x3c6f78)}, smoothstep(1., -3., vW.y));
-        diffuseColor.rgb *= c * vColor.rgb * ${LIGHT.toFixed(2)}; }`)
+        diffuseColor.rgb *= c * mix(vec3(1.), shadeU, B4.w * .75) * vColor.rgb * ${LIGHT.toFixed(2)}; }`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(gR, .08, 1.);')
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize(normal - (viewMatrix * vec4(gN, 0.)).xyz * 1.7 * gF);');
   };
