@@ -85,8 +85,8 @@ export class JetModel {
   constructor(scene, color = 0xff5a3c, type = 'sturm') {
     this.type = type;
     this.scene = scene; this.root = new THREE.Group(); this.body = new THREE.Group(); this.root.add(this.body); scene.add(this.root);
-    const hull = plating({ color: 0xd9d6de, metalness: .62, roughness: .42 }), dark = plating({ color: 0x3f3a4c, metalness: .9, roughness: .48 }, .5), // blankes und dunkles Metall
-      paint = plating({ color, metalness: .15, roughness: .42, clearcoat: 1, clearcoatRoughness: .12 }, .7), // Lack mit Klarlack
+    const hull = plating({ color: 0xd9d6de, metalness: .72, roughness: .3, envMapIntensity: 1.45 }), dark = plating({ color: 0x3f3a4c, metalness: .9, roughness: .42, envMapIntensity: 1.3 }, .5), // blankes und dunkles Metall
+      paint = plating({ color, metalness: .15, roughness: .42, clearcoat: 1, clearcoatRoughness: .08, envMapIntensity: 1.3 }, .7), // Lack mit Klarlack
       glass = markJet(new THREE.MeshStandardMaterial({ color: 0xc79ab0, metalness: 1, roughness: .12, envMapIntensity: 1.3, flatShading: true })); // verspiegelte Kanzel
     const parts = new Map(), add = (g, m, x = 0, y = 0, z = 0) => { const o = new THREE.Object3D(); o.position.set(x, y, z); if (!parts.has(m)) parts.set(m, []); parts.get(m).push([g.index ? g.toNonIndexed() : g, o]); return o; };
     const shape = (SHAPES[type] || SHAPES.sturm)({ add, hull, dark, paint, glass });

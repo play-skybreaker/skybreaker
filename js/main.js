@@ -32,6 +32,7 @@ $('fine').checked = pref.fine ?? !input.isTouch; world.setDetail($('fine').check
 post.blur = $('blur').checked = pref.blur ?? !(input.isTouch || calm); $('blur').onchange = () => { post.blur = pref.blur = $('blur').checked; blurOff = false; save(); };
 post.set(pref.look ?? (input.isTouch ? 'aus' : 'kraftig')); for (const e of document.querySelectorAll('[name=look]')) { e.checked = e.value === post.look; e.onchange = () => { pref.look = e.value; post.set(e.value); save(); }; }
 if (!TIMES[pref.time]) pref.time = 'abend'; world.setTime(pref.time); for (const e of document.querySelectorAll('[name=time]')) { e.checked = e.value === pref.time; e.onchange = () => { pref.time = e.value; world.setTime(e.value); save(); }; }
+$('refl').checked = pref.refl ?? !input.isTouch; world.setProbe($('refl').checked); let reflOff = false; $('refl').onchange = () => { pref.refl = $('refl').checked; reflOff = false; world.setProbe(pref.refl); save(); };
 $('vol').checked = pref.vol ?? !input.isTouch; world.setClouds($('vol').checked); let fineOff = false, volOff = false; // Handy: standardmässig aus
 $('vol').onchange = () => { pref.vol = $('vol').checked; volOff = false; world.setClouds(pref.vol); save(); };
 $('fine').onchange = () => { pref.fine = $('fine').checked; fineOff = false; world.setDetail(pref.fine); save(); };
@@ -46,6 +47,7 @@ addEventListener('resize', resize); resize();
 function tuneQuality(ms) { // zu langsam: weniger Pixel; dauerhaft flüssig: langsam zurück
   if (ms > 21) { slow++; fast = 0; } else { fast++; slow = Math.max(0, slow - 1); }
   if (slow > 45 && ratio < .85 && $('vol').checked && !volOff) { volOff = true; world.setClouds(false); slow = 0; } // zuerst die teuren Wolken aus
+  else if (slow > 45 && ratio < .85 && $('refl').checked && !reflOff) { reflOff = true; world.setProbe(false); slow = 0; }
   else if (slow > 45 && ratio < .85 && post.blur && !blurOff) { blurOff = true; post.blur = false; slow = 0; }
   else if (slow > 45 && ratio < .8 && $('fine').checked && !fineOff) { fineOff = true; world.setDetail(false); slow = 0; } // ruckelt es weiter, feine Oberflächen für diese Sitzung aus
   else if (slow > 45 && ratio > .6) { ratio = Math.max(.6, ratio * .85); slow = 0; resize(); }
@@ -256,7 +258,7 @@ function updateCamera(dt) {
   }
   if (Math.abs(camera.fov - fov) > .02) { camera.fov = fov; camera.updateProjectionMatrix(); }
 }
-function draw(dt) { world.prepare(camera); const fly = mode === 'fly' && !me.dead; post.render(scene, camera, jet.vel, fly ? jet.speed : 0, mode === 'pause' && !net ? 0 : dt); }
+function draw(dt) { world.prepare(camera, jet.pos); const fly = mode === 'fly' && !me.dead; post.render(scene, camera, jet.vel, fly ? jet.speed : 0, mode === 'pause' && !net ? 0 : dt); }
 let prev = 0;
 function frame(now) {
   requestAnimationFrame(frame); const ms = now - prev; prev = now; if (ms > 400) return;
