@@ -5,7 +5,7 @@ import { AIR_U } from './atmo.js';
 import { grainShared } from './pbr.js';
 
 const N = 84, a_ = new THREE.Vector3(), b_ = new THREE.Vector3();
-const LIGHT = `vec3 mist(vec3 dir, float shade){ // Nebel streut Sonnenlicht vor allem nach vorn: gegen die Sonne leuchtet er
+export const LIGHT = `vec3 mist(vec3 dir, float shade){ // Nebel streut Sonnenlicht vor allem nach vorn: gegen die Sonne leuchtet er
   float s = max(dot(dir, SUND), 0.); return mix(vec3(.80, .83, .92), mix(vec3(1.), glow.rgb, .22), shade) * (.90 + .22 * s * s * s * s); }`;
 
 /** Ein Wirbel. side: -1 links, 1 rechts; beide drehen gegeneinander, innen immer nach unten */

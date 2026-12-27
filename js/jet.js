@@ -2,6 +2,7 @@
 import * as THREE from './three.js';
 import { Vortex, Vapor } from './vortex.js';
 import { Plume } from './plume.js';
+import { Cone } from './cone.js';
 import { visualRoll } from './flight.js';
 import { plating, markJet } from './pbr.js';
 
@@ -100,7 +101,7 @@ export class JetModel {
     // Flammen
     this.flames = shape.nozzles.map(n => new Plume(this.body, n));
     this.glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xff8a4a, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false })); this.glow.position.set(0, .05, 7.6); this.body.add(this.glow);
-    this.trails = [new Vortex(scene, -1), new Vortex(scene, 1)]; this.vapor = new Vapor(this.body, shape.tip); this.way = 0; this.heat = 0; this.tip = shape.tip;
+    this.trails = [new Vortex(scene, -1), new Vortex(scene, 1)]; this.vapor = new Vapor(this.body, shape.tip); this.cone = new Cone(this.body, shape.tip); this.way = 0; this.heat = 0; this.tip = shape.tip;
   }
   setColor(c) { this.paint.color.set(c); }
   set visible(v) { this.root.visible = v; }
@@ -118,7 +119,7 @@ export class JetModel {
     const fast = Math.min(1, Math.max(0, (s.speed - 70) / 130)), pull = Math.max(0, Math.hypot(s.sx * .9, s.sy) - .38) * 1.75 * (.35 + .65 * fast), on = this.root.visible ? 1 : 0;
     const str = on * Math.min(1, pull + (s.burning ? .30 : 0) + (s.rollT ? .85 : 0)); this.way += s.speed * dt; d1.set(1, 0, 0).applyQuaternion(this.body.getWorldQuaternion(turn));
     this.trails.forEach((tr, i) => tr.update(this.body.localToWorld(tmp.set(i ? this.tip[0] : -this.tip[0], 0, this.tip[1])), d1, this.way, str, dt, cam));
-    this.vapor.update(on * ((pull - .45) * 1.7 + (s.rollT ? .35 : 0)), t, dt);
+    this.vapor.update(on * ((pull - .45) * 1.7 + (s.rollT ? .35 : 0)), t, dt); this.cone.update(s.speed, s.pos.y, t, dt, on);
   }
   clearTrails() { this.trails.forEach(t => t.clear()); }
   dispose() { this.scene.remove(this.root); this.body.traverse(o => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); } }); this.trails.forEach(t => t.dispose(this.scene)); }

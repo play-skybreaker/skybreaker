@@ -10,6 +10,7 @@ import { Post } from './post.js';
 import { CombatView } from './view.js';
 import { Overlay } from './hud.js';
 import { JetModel } from './jet.js';
+import { MACH1 } from './cone.js';
 import { Particles, Wind } from './fx.js';
 import * as input from './input.js';
 import { available, onClaude } from './net.js';
@@ -228,6 +229,7 @@ function tick(dt) {
     const m = models.get(f), j = f.jet; if (!m || !j) continue; if (!f.dead) m.visible = !(f.protect > 0 && Math.sin(time * 28) > .6);
     m.update(j, time, dt, camera.position); if (!f.dead) m.visible = true;
     if (f.dead || mode !== 'fly' && !net) continue;
+    const fast = j.speed > MACH1; if (fast && f.fast === false) { sound('knall', j.pos); if (f === me) shake = Math.max(shake, .3); } if (fast || j.speed < MACH1 * .93) f.fast = fast; // Schallmauer
     if (f !== me && !me.dead) { const d = j.pos.distanceTo(me.jet.pos); if (d < 95 && f.passD > 95 && w.copy(j.vel).sub(me.jet.vel).length() > 150) sound('fly', j.pos); f.passD = d; }
     if (j.spray) for (let i = 0; i < 2; i++) { v.set(j.pos.x + (Math.random() - .5) * 9, 1, j.pos.z + (Math.random() - .5) * 9); w.set((Math.random() - .5) * 40, 16 + Math.random() * 26, (Math.random() - .5) * 40).addScaledVector(j.vel, .35); fx.emit(v, w, { life: .7, size: .8, end: 2.6, color: 0xfff0e6, g: 45 }); }
     if (f.hp < f.maxHp * .6 && (f.smokeT -= dt) <= 0) { // Rauch, bei schwerem Schaden mit Feuer

@@ -35,6 +35,7 @@ export function play(name, near = 1, pan = 0) {
   if (name === 'gun') { const t = ctx.currentTime; if (n < 1 && t - guns < .05) return; guns = t; burst(.09, .32 * n, 'bandpass', 1500, 400, .7, pan); tone(150, .06, .22 * n, 'square', 0, 60); }
   else if (name === 'missile') { burst(1.1, .5 * n, 'bandpass', 500, 2600, .8, pan); burst(.35, .5 * n, 'lowpass', 500, 120, 1, pan); }
   else if (name === 'boom') { burst(1.7, 1.0 * n, 'lowpass', 1200, 60, .7, pan); burst(.25, .6 * n, 'highpass', 1200, 500, .5, pan); tone(90, .8, .6 * n, 'sine', 0, 28); }
+  else if (name === 'knall') { burst(.5, .75 * n, 'lowpass', 900, 70, .7, pan); tone(74, .32, .55 * n, 'sine', 0, 34); tone(66, .4, .45 * n, 'sine', .11, 30); } // Überschallknall: zwei Stösse, Bug und Heck
   else if (name === 'flare') burst(.28, .25 * n, 'highpass', 3500, 1500, .6, pan);
   else if (name === 'hit') tone(1900, .045, .12, 'square');
   else if (name === 'hurt') { burst(.13, .55, 'bandpass', 900, 250, 1.2, pan); tone(200, .1, .2, 'square', 0, 90); }
