@@ -29,7 +29,7 @@ let model = new JetModel(scene, pref.color, pref.type);
 Object.assign(input.opts, store.get().opts); $('invert').checked = input.opts.invert; $('sens').value = input.opts.sens;
 $('fine').checked = pref.fine ?? !input.isTouch; world.setDetail($('fine').checked); const post = new Post(renderer), calm = matchMedia('(prefers-reduced-motion: reduce)').matches; let blurOff = false;
 post.blur = $('blur').checked = pref.blur ?? !(input.isTouch || calm); $('blur').onchange = () => { post.blur = pref.blur = $('blur').checked; blurOff = false; save(); };
-post.set(pref.look ?? (input.isTouch ? 'aus' : 'kino')); for (const e of document.querySelectorAll('[name=look]')) { e.checked = e.value === post.look; e.onchange = () => { pref.look = e.value; post.set(e.value); save(); }; }
+post.set(pref.look ?? (input.isTouch ? 'aus' : 'kraftig')); for (const e of document.querySelectorAll('[name=look]')) { e.checked = e.value === post.look; e.onchange = () => { pref.look = e.value; post.set(e.value); save(); }; }
 $('vol').checked = pref.vol ?? !input.isTouch; world.setClouds($('vol').checked); let fineOff = false, volOff = false; // Handy: standardmässig aus
 $('vol').onchange = () => { pref.vol = $('vol').checked; volOff = false; world.setClouds(pref.vol); save(); };
 $('fine').onchange = () => { pref.fine = $('fine').checked; fineOff = false; world.setDetail(pref.fine); save(); };
