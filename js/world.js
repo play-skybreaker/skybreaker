@@ -1,7 +1,7 @@
 // Karte: Himmel, Dunst, Inseln, Meer, Wolken, Bäume, Felsbögen + Höhenabfrage für Kollisionen
 import * as THREE from './three.js';
 
-export const SIZE = 10000, N = 400, CELL = SIZE / N, EDGE = 4300, CEIL = 1700;
+export const SIZE = 10000, N = 500, CELL = SIZE / N, EDGE = 4300, CEIL = 1700;
 export const SUN = new THREE.Vector3(0.34, 0.17, -0.92).normalize();
 
 /* ---------- Himmel und richtungsabhängiger Dunst ---------- */
@@ -82,30 +82,54 @@ function canyonDist(x, z) {
   }
   return best;
 }
-function rawHeight(x, z) {
+/** Grundform: weiche Bergrücken, noch ohne Erosion und Schluchten */
+function baseHeight(x, z) {
   const wx = x + (noise(x / 420, z / 420) - 0.5) * 420, wz = z + (noise(x / 420 + 40, z / 420 + 9) - 0.5) * 420;
   let t = -1, peak = 0;
   for (const [ix, iz, r, p] of ISLES) {
-    const k = 1 - Math.hypot(wx - ix, wz - iz) / r;
-    if (k * r > t * 1000) { t = k * r / 1000; peak = p; }
+    const k = (1 - Math.hypot(wx - ix, wz - iz) / r) * r / 1000;
+    if (k > t) { t = k; peak = p; }
   }
   // t: Abstand zur Küste in km (positiv = Land)
   let h = Math.max(-40, t * 170);
   if (t > 0) {
-    let ridge = 0, amp = 0.55, f = 1 / 620;
-    for (let o = 0; o < 4; o++) { const n = 1 - Math.abs(noise(wx * f + o * 17, wz * f - o * 11) * 2 - 1); ridge += n * n * amp; amp *= 0.5; f *= 2.1; }
-    const m = sstep(0.10, 0.75, t);
-    h = Math.min(h, 34) + peak * m * (0.18 + 1.0 * ridge);
-    if (h > 60) { const st = 62, q = h / st, fl = Math.floor(q); h = st * (fl + sstep(0.25, 0.95, q - fl)) * 0.55 + h * 0.45; }
-  }
-  if (h > -14) {
-    const d = canyonDist(x + (noise(x / 90, z / 90) - 0.5) * 46, z + (noise(x / 90 + 7, z / 90 + 3) - 0.5) * 46);
-    if (d < 260) h = Math.min(h, d < 0 ? -16 : -16 + Math.pow(d / 60, 0.8) * 230);
+    let ridge = 0, amp = 0.62, f = 1 / 760;
+    for (let o = 0; o < 3; o++) { const n = 1 - Math.abs(noise(wx * f + o * 17, wz * f - o * 11) * 2 - 1); ridge += n * n * amp; amp *= 0.42; f *= 2.05; }
+    h = Math.min(h, 34) + peak * Math.pow(sstep(0.0, 1.15, t), 1.15) * (0.42 + 1.05 * ridge);
   }
   return h;
 }
-const V = N + 1, H = new Float32Array(V * V);
-for (let j = 0; j < V; j++) for (let i = 0; i < V; i++) H[j * V + i] = rawHeight(i * CELL - SIZE / 2, j * CELL - SIZE / 2);
+const V = N + 1, H = new Float32Array(V * V), CUT = new Float32Array(V * V); // CUT: -1 = Rinne, +1 = Grat
+for (let j = 0; j < V; j++) for (let i = 0; i < V; i++) H[j * V + i] = baseHeight(i * CELL - SIZE / 2, j * CELL - SIZE / 2);
+
+/* ---------- Erosions-Rauschen ----------
+   Wasser fliesst hangabwärts. Darum liegen Wellen quer zum Gefälle: ihre Täler werden zu Rinnen, ihre Kämme zu Graten,
+   die den Hang hinunterlaufen. Jede feinere Stufe folgt dem Gefälle, das die gröbere hinterlassen hat, so verzweigen sie sich. */
+function gully(x, y, dx, dy) { // dx,dy: Richtung quer zum Hang
+  const xi = Math.floor(x), yi = Math.floor(y); let sum = 0, wt = 0;
+  for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) {
+    const px = x - (xi + a + 0.15 + 0.7 * hash(xi + a, yi + b)), py = y - (yi + b + 0.15 + 0.7 * hash(xi + a + 311, yi + b - 97)), w = Math.exp(-2.6 * (px * px + py * py));
+    sum += Math.cos((px * dx + py * dy) * 6.2832) * w; wt += w;
+  }
+  return sum / wt;
+}
+for (const [wave, depth] of [[620, 120], [290, 58], [135, 19]]) {
+  const S = H.slice();
+  for (let j = 1; j < N; j++) for (let i = 1; i < N; i++) {
+    const k = j * V + i, h = S[k]; if (h < 16) continue;
+    const gx = (S[k + 1] - S[k - 1]) / (2 * CELL), gz = (S[k + V] - S[k - V]) / (2 * CELL), g = Math.hypot(gx, gz);
+    const m = sstep(16, 130, h) * sstep(0.05, 0.45, g); if (m <= 0) continue; // flaches Land und Strand bleiben glatt
+    const c = gully((i * CELL) / wave, (j * CELL) / wave, -gz / g, gx / g);
+    H[k] = Math.max(12, h + (c - 0.25) * depth * m); // keine Tümpel im Landesinnern
+    CUT[k] += c * m * (depth / 130);
+  }
+}
+/* Schluchten zuletzt, damit sie frei befliegbar bleiben */
+for (let j = 0; j < V; j++) for (let i = 0; i < V; i++) {
+  const k = j * V + i; if (H[k] <= -14) continue; const x = i * CELL - SIZE / 2, z = j * CELL - SIZE / 2;
+  const d = canyonDist(x + (noise(x / 90, z / 90) - 0.5) * 46, z + (noise(x / 90 + 7, z / 90 + 3) - 0.5) * 46);
+  if (d < 260) { const c = d < 0 ? -16 : -16 + Math.pow(d / 60, 0.8) * 230; if (c < H[k]) { H[k] = c; CUT[k] *= 0.3; } }
+}
 
 /** Geländehöhe, exakt auf den sichtbaren Dreiecken */
 export function ground(x, z) {
@@ -148,8 +172,9 @@ function seaDisc() {
 /* ---------- Szene aufbauen ---------- */
 export function buildWorld(scene) {
   scene.fog = new THREE.FogExp2(0xffffff, 0.000165);
-  scene.add(new THREE.HemisphereLight(0xcbb4ff, 0x8a6270, 1.95));
+  scene.add(new THREE.HemisphereLight(0xcbb4ff, 0x7a5468, 1.45));
   const sun = new THREE.DirectionalLight(0xffb27a, 3.1); sun.position.copy(SUN); scene.add(sun);
+  const fill = new THREE.DirectionalLight(0x9a9cff, 1.1); fill.position.set(-0.75, 0.42, 0.5); scene.add(fill); // kühles Gegenlicht, damit Rinnen auch im Schatten sichtbar sind
 
   const time = { value: 0 };
   const sky = new THREE.Mesh(new THREE.SphereGeometry(100, 32, 16), new THREE.ShaderMaterial({
@@ -174,7 +199,7 @@ export function buildWorld(scene) {
   for (let j = 0; j < V; j++) for (let i = 0; i < V; i++) {
     const h = H[j * V + i]; if (h < -14) continue;
     let block = -1e9;
-    for (let s = 2; s < 80; s += 1 + s * 0.12) {
+    for (let s = 2; s < 100; s += 1 + s * 0.12) {
       const a = Math.round(i + sx * s), b = Math.round(j + sz * s);
       if (a < 0 || b < 0 || a > N || b > N) break;
       block = Math.max(block, H[b * V + a] - h - s * CELL * slope);
@@ -185,8 +210,8 @@ export function buildWorld(scene) {
   const col = new THREE.Color(), cc = {};
   const pal = { sand: 0xf0c58c, grass: 0x7f8f45, grass2: 0x9a9a4a, rock: 0xb0645a, rock2: 0x8d4d58, rock3: 0xcf8264, snow: 0xffe6da, bed: 0x3c6f78 };
   for (const k in pal) cc[k] = new THREE.Color(pal[k]);
-  const shade = new THREE.Color(0x9a86cc);
-  const CH = 40;
+  const shade = new THREE.Color(0xa294c8);
+  const CH = 50;
   for (let cj = 0; cj < N; cj += CH) for (let ci = 0; ci < N; ci += CH) {
     const pos = [], cols = [];
     for (let j = cj; j < cj + CH; j++) for (let i = ci; i < ci + CH; i++) {
@@ -201,8 +226,10 @@ export function buildWorld(scene) {
         if (h < 0.5) col.copy(cc.bed);
         else if (h < 9 + n * 8 && up > 0.75) col.copy(cc.sand);
         else if (up > 0.80 && h < 330 + n * 160) col.copy(cc.grass).lerp(cc.grass2, r * 0.7 + n * 0.3);
-        else if (h > 520 + n * 120 && up > 0.55) col.copy(cc.snow);
-        else { const band = Math.floor((h + n * 24) / 31) % 3; col.copy(band === 0 ? cc.rock : band === 1 ? cc.rock3 : cc.rock2); }
+        else if (h > 500 + n * 130 && up > 0.36) col.copy(cc.snow);
+        else { const band = Math.floor((h + n * 60) / 46) % 3; col.copy(cc.rock).lerp(band === 1 ? cc.rock3 : cc.rock2, band ? 0.4 : 0); }
+        const cut = (CUT[q[t[0]]] + CUT[q[t[1]]] + CUT[q[t[2]]]) / 3; // Rinnen dunkel und bewachsen, Grate hell und kahl
+        if (h > 14) { if (cut < -0.12 && up > 0.6 && h < 420) col.lerp(cc.grass, Math.min(0.75, -cut * 1.6)); else if (cut > 0.1 && up < 0.86) col.lerp(cc.rock3, Math.min(0.75, cut * 1.3)); col.multiplyScalar(1 + Math.max(-0.42, Math.min(0.34, cut * 0.6))); }
         col.multiplyScalar(0.9 + r * 0.2);
         const s = (sh[q[t[0]]] + sh[q[t[1]]] + sh[q[t[2]]]) / 3;
         if (s > 0) { cc.t ||= new THREE.Color(); cc.t.copy(col).multiply(shade); col.lerp(cc.t, s * 0.75); }
