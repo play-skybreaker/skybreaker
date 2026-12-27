@@ -1,0 +1,160 @@
+// Jet-Modell (eigenes Design), Nachbrennerflammen und Kondensstreifen
+import * as THREE from './three.js';
+import { visualRoll } from './flight.js';
+
+/** Rumpf aus Querschnitten [z, Breite, Höhe, Mitte-y]; sechs Ecken ergeben den kantigen Look */
+function loft(sec) {
+  const ring = ([z, w, h, y]) => [[0, .5], [.5, .16], [.42, -.34], [0, -.5], [-.42, -.34], [-.5, .16]].map(([a, b]) => [a * w, y + b * h, z]);
+  const p = [], tri = (a, b, c) => p.push(...a, ...b, ...c);
+  for (let i = 1; i < sec.length; i++) { const A = ring(sec[i - 1]), B = ring(sec[i]); for (let k = 0; k < 6; k++) { const n = (k + 1) % 6; tri(A[k], B[k], A[n]); tri(A[n], B[k], B[n]); } }
+  const A = ring(sec[0]), B = ring(sec.at(-1)); for (let k = 1; k < 5; k++) { tri(A[0], A[k], A[k + 1]); tri(B[0], B[k + 1], B[k]); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.computeVertexNormals(); return g;
+}
+/** Flügelplatte aus Umriss [x, z], aussen dünner */
+function plate(pts, th) {
+  const xs = pts.map(p => Math.abs(p[0])), mx = Math.max(...xs), p = [], t = pts.map(([x]) => th * (1 - .75 * Math.abs(x) / mx));
+  const T = pts.map(([x, z], i) => [x, t[i], z]), B = pts.map(([x, z], i) => [x, -t[i], z]);
+  for (let i = 1; i < pts.length - 1; i++) p.push(...T[0], ...T[i], ...T[i + 1], ...B[0], ...B[i + 1], ...B[i]);
+  for (let i = 0; i < pts.length; i++) { const n = (i + 1) % pts.length; p.push(...T[i], ...B[i], ...T[n], ...T[n], ...B[i], ...B[n]); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.computeVertexNormals(); return g;
+}
+export const glowTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'), r = g.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(.25, 'rgba(255,255,255,.55)'); r.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = r; g.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })();
+
+
+/* ---------- drei eigene Formen: add(Geometrie, Material, x, y, z) ---------- */
+const SHAPES = {
+  sturm({ add, hull, dark, paint, glass }) {
+    add(loft([[-9.2, .12, .12, -.1], [-7.4, .75, .62, -.05], [-4.6, 1.45, 1.25, 0], [-1.5, 1.9, 1.5, .05], [3, 2.3, 1.45, .05], [6.2, 1.9, 1.15, .05]]), hull);
+    add(loft([[-9.7, .05, .05, -.1], [-9.2, .13, .13, -.1]]), dark);
+    add(loft([[-6.1, .1, .1, .5], [-4.9, .85, .85, .62], [-3.4, .95, 1.05, .72], [-1.2, .45, .5, .72]]), glass);
+    add(loft([[-1.4, .5, .5, .72], [1.5, .55, .55, .72], [5.4, .2, .2, .55]]), paint); // Rückenwulst
+    for (const s of [-1, 1]) {
+      add(loft([[-2.6, 1.0, 1.15, -.12], [-1.9, 1.15, 1.3, -.1], [4.5, 1.25, 1.2, 0], [6.6, 1.05, 1.05, .05]]), hull, s * 1.35);
+      add(loft([[-2.72, .8, .92, -.12], [-2.5, .8, .92, -.12]]), dark, s * 1.35); // Lufteinlass
+      add(plate([[0, -2.6], [s * 5.9, 3.1], [s * 5.9, 4.5], [s * 3.6, 4.1], [0, 5]], .17), hull, s * 1.5, -.05);
+      add(plate([[s * 4.3, 1.45], [s * 5.95, 3.08], [s * 5.95, 4.55], [s * 4.3, 4.3]], .15), paint, s * 1.5, -.05);
+      add(plate([[0, -4.9], [s * 1.1, -2.2], [0, -2]], .08), hull, s * .8, -.02); // Vorflügelwurzel
+      add(plate([[0, 5.2], [s * 2.8, 7.3], [s * 2.8, 8.2], [0, 7.4]], .1), hull, s * 1.7, 0);
+      const fin = add(plate([[0, 3.4], [s * 3, 6.6], [s * 3, 7.7], [0, 6.7]], .1), hull, s * 1.55, .45); fin.rotation.z = s * 1.12;
+      const tip = add(plate([[s * 2.1, 5.65], [s * 3.02, 6.6], [s * 3.02, 7.72], [s * 2.1, 7.4]], .1), paint, s * 1.55, .45); tip.rotation.z = s * 1.12;
+      const noz = add(new THREE.CylinderGeometry(.62, .5, 1, 8, 1, true).rotateX(Math.PI / 2), dark, s * 1.0, .05, 6.9); noz.scale.set(1, 1, 1);
+      const rail = add(loft([[2, .1, .1, 0], [2.6, .22, .22, 0], [5, .22, .22, 0]]), dark, s * 7.4, -.05); rail.scale.setScalar(1);
+    }
+    return { nozzles: [[-1, .05, 7.2, 1], [1, .05, 7.2, 1]], tip: [7.4, 4.6] };
+  },
+  // Leicht: schlanker Einstrahler, Deltaflügel mit Entenflügeln, ein Leitwerk
+  pfeil({ add, hull, dark, paint, glass }) {
+    add(loft([[-10, .1, .1, -.05], [-8, .6, .55, 0], [-4.8, 1.15, 1.1, .05], [-1, 1.5, 1.35, .05], [4, 1.55, 1.4, .05], [6.6, 1.25, 1.2, .05]]), hull);
+    add(loft([[-10.6, .04, .04, -.05], [-10, .1, .1, -.05]]), dark);
+    add(loft([[-6.6, .1, .1, .42], [-5.4, .7, .75, .52], [-3.8, .78, .9, .62], [-1.6, .35, .4, .62]]), glass);
+    add(loft([[-1.8, .4, .45, .66], [2, .5, .6, .74], [6, .25, .3, .62]]), paint);
+    add(plate([[0, 1.2], [0, 6.6], [.02, 7.4], [2.7, 7.6], [2.7, 6.4]], .1), hull, 0, .55).rotation.z = Math.PI / 2;
+    add(plate([[1.7, 5.05], [1.7, 7.5], [2.72, 7.62], [2.72, 6.38]], .13), paint, 0, .55).rotation.z = Math.PI / 2;
+    for (const s of [-1, 1]) {
+      add(loft([[-3.2, .6, .9, -.15], [-2.4, .75, 1.05, -.12], [3, .7, 1, 0]]), hull, s * .85);
+      add(loft([[-3.32, .45, .7, -.15], [-3.1, .45, .7, -.15]]), dark, s * .85);
+      add(plate([[0, -2.2], [s * 4.6, 4.9], [s * 4.6, 5.8], [0, 5.6]], .14), hull, s * .9, -.1);
+      add(plate([[s * 3.1, 2.6], [s * 4.65, 4.9], [s * 4.65, 5.85], [s * 3.1, 5.75]], .13), paint, s * .9, -.1);
+      add(plate([[0, -5.2], [s * 2.1, -3.9], [s * 2.1, -3.4], [0, -3.7]], .08), paint, s * .6, .2);
+    }
+    add(new THREE.CylinderGeometry(.8, .62, 1.1, 8, 1, true).rotateX(Math.PI / 2), dark, 0, .05, 7);
+    return { nozzles: [[0, .05, 7.4, 1.3]], tip: [5.5, 5.5] };
+  },
+  // Schwer: breiter Rumpf, gerade Flügel mit Raketenträgern, vier Düsen
+  amboss({ add, hull, dark, paint, glass }) {
+    add(loft([[-8.4, .5, .4, -.15], [-7, 1.5, 1.1, -.1], [-4, 2.3, 1.7, 0], [2, 3.4, 1.9, .05], [6.4, 3, 1.4, .1]]), hull);
+    add(loft([[-6.4, .2, .1, .55], [-5.2, 1.25, .95, .72], [-3.6, 1.3, 1.1, .85], [-1.6, .6, .5, .85]]), glass);
+    add(loft([[-1.8, .8, .5, .95], [3, 1, .7, 1], [6, .5, .3, .8]]), paint);
+    for (const s of [-1, 1]) {
+      add(loft([[-3.4, 1.5, 1.5, -.15], [-2.4, 1.7, 1.7, -.1], [4.6, 1.8, 1.6, 0], [6.8, 1.6, 1.3, .05]]), hull, s * 2.1);
+      add(loft([[-3.55, 1.2, 1.2, -.15], [-3.3, 1.2, 1.2, -.15]]), dark, s * 2.1);
+      add(plate([[0, -2], [s * 6, 1.2], [s * 6, 3.8], [0, 4.6]], .26), hull, s * 2.4, .05);
+      add(plate([[s * 4.6, .45], [s * 6.05, 1.2], [s * 6.05, 3.85], [s * 4.6, 4.05]], .22), paint, s * 2.4, .05);
+      for (const x of [3.6, 5.2, 6.8]) add(loft([[-1.4, .08, .08, 0], [-.7, .36, .36, 0], [2.8, .36, .36, 0]]), dark, s * x, -.42);
+      const fin = add(plate([[0, 3.6], [s * 2.9, 5.8], [s * 2.9, 7.4], [0, 7]], .15), hull, s * 2.3, .6); fin.rotation.z = s * 1.3;
+      const top = add(plate([[s * 2, 5.1], [s * 2.95, 5.8], [s * 2.95, 7.45], [s * 2, 7.3]], .15), paint, s * 2.3, .6); top.rotation.z = s * 1.3;
+      add(plate([[0, 5.2], [s * 2.6, 6.8], [s * 2.6, 7.8], [0, 7.6]], .13), hull, s * 2.7, 0);
+      for (const x of [.75, 2.1]) add(new THREE.CylinderGeometry(.58, .46, 1, 8, 1, true).rotateX(Math.PI / 2), dark, s * x, .05, 6.9);
+    }
+    return { nozzles: [[-2.1, .05, 7.2, .85], [-.75, .05, 7.2, .85], [.75, .05, 7.2, .85], [2.1, .05, 7.2, .85]], tip: [8.4, 3.9] };
+  },
+};
+
+export class JetModel {
+  constructor(scene, color = 0xff5a3c, type = 'sturm') {
+    this.type = type;
+    this.scene = scene; this.root = new THREE.Group(); this.body = new THREE.Group(); this.root.add(this.body); scene.add(this.root);
+    const L = (c, o = {}) => new THREE.MeshLambertMaterial({ color: c, flatShading: true, side: THREE.DoubleSide, ...o });
+    const hull = L(0xe9e2ea), dark = L(0x4a4360), paint = L(color), glass = new THREE.MeshPhongMaterial({ color: 0x2b2050, specular: 0xffb27a, shininess: 60, flatShading: true });
+    const parts = new Map(), add = (g, m, x = 0, y = 0, z = 0) => { const o = new THREE.Object3D(); o.position.set(x, y, z); if (!parts.has(m)) parts.set(m, []); parts.get(m).push([g.index ? g.toNonIndexed() : g, o]); return o; };
+    const shape = (SHAPES[type] || SHAPES.sturm)({ add, hull, dark, paint, glass });
+    for (const [m, list] of parts) { // alle Teile eines Materials zu einem Netz verbinden
+      const all = []; for (const [g, o] of list) { o.updateMatrix(); g.applyMatrix4(o.matrix); all.push(...g.attributes.position.array); }
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(all, 3)); g.computeVertexNormals(); this.body.add(new THREE.Mesh(g, m));
+    }
+    this.paint = paint;
+    // Flammen
+    this.flames = [];
+    const cone = new THREE.ConeGeometry(.5, 1, 8, 1, true).translate(0, .5, 0).rotateX(Math.PI / 2);
+    for (const [nx, ny, nz, ns] of shape.nozzles) for (const [c, w0, l] of [[0xff6a2a, 1, 1], [0xffe2b0, .55, .6]]) {
+      const w = w0 * ns;
+      const m = new THREE.Mesh(cone, new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: .8, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, side: THREE.DoubleSide }));
+      m.position.set(nx, ny, nz); this.body.add(m); this.flames.push({ m, w, l });
+    }
+    this.glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xff8a4a, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false })); this.glow.position.set(0, .05, 7.6); this.body.add(this.glow);
+    this.trails = [new Trail(scene), new Trail(scene)]; this.heat = 0; this.tip = shape.tip;
+  }
+  setColor(c) { this.paint.color.set(c); }
+  set visible(v) { this.root.visible = v; }
+  get visible() { return this.root.visible; }
+  /** s: Zustand aus flight.js */
+  update(s, t, dt, cam) {
+    this.root.position.copy(s.pos); this.root.quaternion.copy(s.q);
+    this.body.rotation.set(s.sy * .16, -s.sx * .14, visualRoll(s));
+    this.heat += ((s.burning ? 1 : s.braking ? .12 : .3) - this.heat) * (1 - Math.exp(-7 * dt));
+    const k = this.heat, fl = .88 + Math.sin(t * 71) * .07 + Math.sin(t * 113) * .05;
+    for (const { m, w, l } of this.flames) { m.scale.set((.55 + k * .7) * w * 1.35, (.55 + k * .7) * w * 1.35, (1 + k * k * 11) * l * fl); m.material.opacity = .35 + k * .5; }
+    this.glow.scale.setScalar((2 + k * k * 8) * fl); this.glow.material.opacity = .25 + k * .5;
+    this.root.updateMatrixWorld(true);
+    const hard = Math.max(0, Math.hypot(s.sx, s.sy) - .45) * 1.6, str = this.root.visible ? Math.min(1, hard + (s.burning ? .75 : 0) + (s.rollT ? .8 : 0)) : 0;
+    this.trails.forEach((tr, i) => tr.update(this.body.localToWorld(tmp.set(i ? this.tip[0] : -this.tip[0], 0, this.tip[1])), str, dt, cam));
+  }
+  clearTrails() { this.trails.forEach(t => t.clear()); }
+  dispose() { this.scene.remove(this.root); this.body.traverse(o => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); } }); this.trails.forEach(t => { this.scene.remove(t.mesh); t.mesh.geometry.dispose(); t.mesh.material.dispose(); }); }
+}
+const tmp = new THREE.Vector3(), d1 = new THREE.Vector3(), d2 = new THREE.Vector3();
+
+/** Band, das sich zur Kamera dreht und nach hinten breiter und durchsichtiger wird */
+export class Trail {
+  constructor(scene, width = .10, alpha = .55) {
+    this.w = width; this.al = alpha; const n = this.n = 70; this.pts = []; this.acc = 0;
+    const g = new THREE.BufferGeometry(); this.p = new Float32Array(n * 6); this.a = new Float32Array(n * 2);
+    g.setAttribute('position', new THREE.BufferAttribute(this.p, 3)); g.setAttribute('al', new THREE.BufferAttribute(this.a, 1));
+    const ix = []; for (let i = 0; i < n - 1; i++) ix.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 2, i * 2 + 1, i * 2 + 3); g.setIndex(ix);
+    this.mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide,
+      vertexShader: 'attribute float al; varying float v; void main(){ v=al; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
+      fragmentShader: 'varying float v; void main(){ gl_FragColor=vec4(1.,.92,.86,v); }' }));
+    this.mesh.frustumCulled = false; scene.add(this.mesh);
+  }
+  clear() { this.pts.length = 0; this.mesh.geometry.setDrawRange(0, 0); }
+  fade(dt, cam) { const P = this.pts; if (P.length < 2) return this.clear(); this.acc += dt; if (this.acc > .02) { this.acc = 0; P.pop(); } for (const q of P) q.age += dt; this.build(cam); }
+  update(pos, str, dt, cam) {
+    const P = this.pts; for (const q of P) q.age += dt;
+    if (!P.length) P.unshift({ x: pos.x, y: pos.y, z: pos.z, s: str, age: 0 });
+    P[0].x = pos.x; P[0].y = pos.y; P[0].z = pos.z; P[0].s = str; P[0].age = 0;
+    this.acc += dt; if (this.acc > .032) { this.acc = 0; P.unshift({ ...P[0] }); if (P.length > this.n) P.pop(); }
+    this.build(cam);
+  }
+  build(cam) {
+    const P = this.pts, m = P.length;
+    for (let i = 0; i < m; i++) {
+      const a = P[i], b = P[Math.min(m - 1, i + 1)], c = P[Math.max(0, i - 1)];
+      d1.set(c.x - b.x, c.y - b.y, c.z - b.z); d2.set(a.x - cam.x, a.y - cam.y, a.z - cam.z); d1.cross(d2);
+      const w = (this.w + a.age * (this.w * 1.2 + .42)) / (d1.length() || 1), o = i * 6;
+      this.p[o] = a.x + d1.x * w; this.p[o + 1] = a.y + d1.y * w; this.p[o + 2] = a.z + d1.z * w;
+      this.p[o + 3] = a.x - d1.x * w; this.p[o + 4] = a.y - d1.y * w; this.p[o + 5] = a.z - d1.z * w;
+      this.a[i * 2] = this.a[i * 2 + 1] = a.s * this.al * Math.max(0, 1 - i / (this.n - 1));
+    }
+    const g = this.mesh.geometry; g.setDrawRange(0, Math.max(0, m - 1) * 6); g.attributes.position.needsUpdate = g.attributes.al.needsUpdate = true;
+  }
+}

@@ -1,0 +1,256 @@
+// Skybreaker – Hauptschleife, Menü, Anzeige
+import * as THREE from './three.js';
+import { buildWorld, ground, mapImage, SIZE, EDGE } from './world.js';
+import { newJet, step, SPEC } from './flight.js';
+import { Game, W, TYPES } from './combat.js';
+import { Session } from './session.js';
+import * as audio from './audio.js';
+import { CombatView } from './view.js';
+import { Overlay } from './hud.js';
+import { JetModel } from './jet.js';
+import { Particles, Wind } from './fx.js';
+import * as input from './input.js';
+import { available, onClaude } from './net.js';
+const TEAM = ['Rot', 'Blau'];
+
+const $ = id => document.getElementById(id), root = document.documentElement;
+const canvas = $('view');
+let renderer;
+try { renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); }
+catch { $('load').textContent = 'Dieser Browser kann kein WebGL anzeigen. Schalte die Hardwarebeschleunigung ein oder nimm einen anderen Browser.'; throw new Error('WebGL fehlt'); }
+const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(66, 1, 1, 26000);
+const world = buildWorld(scene), fx = new Particles(scene), wind = new Wind(scene), view = new CombatView(scene), over = new Overlay($('over'));
+
+/* ---------- Einstellungen ---------- */
+const store = { get: () => { try { return JSON.parse(localStorage.skybreaker || '{}'); } catch { return {}; } }, set: v => { try { localStorage.skybreaker = JSON.stringify(v); } catch { /* egal */ } } };
+const pref = Object.assign({ diff: 'mittel', bots: 5, name: 'Pilot', color: 0xff5a3c, type: 'sturm', play: 'solo', muted: false }, store.get().pref); if (!TYPES[pref.type]) pref.type = 'sturm';
+let model = new JetModel(scene, pref.color, pref.type);
+Object.assign(input.opts, store.get().opts); $('invert').checked = input.opts.invert; $('sens').value = input.opts.sens;
+const save = () => { input.opts.invert = $('invert').checked; input.opts.sens = +$('sens').value; store.set({ opts: input.opts, pref }); };
+for (const k of ['diff', 'bots']) for (const e of document.querySelectorAll(`[name=${k}]`)) { e.checked = e.value === String(pref[k]); e.onchange = () => { pref[k] = k === 'bots' ? +e.value : e.value; save(); }; }
+$('invert').onchange = $('sens').oninput = save;
+
+/* ---------- Bildgrösse und automatische Auflösung ---------- */
+let ratio = Math.min(devicePixelRatio || 1, 1.75), slow = 0, fast = 0;
+function resize() { const w = innerWidth, h = innerHeight; renderer.setPixelRatio(ratio); renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); over.resize(); }
+addEventListener('resize', resize); resize();
+function tuneQuality(ms) { // zu langsam: weniger Pixel; dauerhaft flüssig: langsam zurück
+  if (ms > 21) { slow++; fast = 0; } else { fast++; slow = Math.max(0, slow - 1); }
+  if (slow > 45 && ratio > .6) { ratio = Math.max(.6, ratio * .85); slow = 0; resize(); }
+  else if (fast > 900 && ratio < Math.min(devicePixelRatio || 1, 1.75)) { ratio = Math.min(ratio * 1.12, devicePixelRatio, 1.75); fast = 0; resize(); }
+}
+
+/* ---------- Spielzustand ---------- */
+let mode = 'menu', jet = newJet(1100, 420, 3300, .6), shake = 0, time = 0;
+const camPos = new THREE.Vector3(), camQ = new THREE.Quaternion(), v = new THREE.Vector3(), w = new THREE.Vector3(), m4 = new THREE.Matrix4(); let camBack = 22, fov = 66;
+function snapCamera() { camQ.copy(jet.q); camBack = 22; }
+function setMode(m) {
+  mode = m; root.dataset.mode = m; const pause = m === 'pause'; $('menu').hidden = m !== 'menu' && !pause; $('end').hidden = m !== 'end'; $('hud').hidden = m !== 'fly';
+  $('hangar').hidden = pause; $('pauseBox').hidden = !pause; $('quit').textContent = net ? 'Raum verlassen' : 'Zum Menü'; $('pauseHint').textContent = net ? 'Online läuft die Runde weiter.' : ''; if (m === 'menu' || m === 'end') over.clear(); if (m !== 'fly') audio.engine(null, 0);
+}
+let net = null; // Online-Raum, sonst null
+let game = null, me = null, rolling = 0; const models = new Map();
+function clearGame() { for (const [f, m] of models) if (m !== model) m.dispose(); models.clear(); game = me = null; $('feed').textContent = ''; }
+function launchGame(o) {
+  clearGame(); model.clearTrails(); note = ''; over.hurt.length = 0;
+  const kick = []; let ready = false; // Ereignisse aus dem Aufbau erst danach verarbeiten
+  const g = new Game({ name: pref.name, color: pref.color, type: pref.type, onEvent: (t, e) => ready ? onEvent(t, e) : kick.push([t, e]), assist: input.isTouch ? .075 : .045, ...o });
+  game = g; me = g.me; jet = me.jet; ready = true; for (const [t, e] of kick) onEvent(t, e);
+  model.visible = true; snapCamera(); $('hud').classList.toggle('peace', !g.combat); $('hud').classList.toggle('teams', g.teams); boardKey = ''; $('mis').replaceChildren(...Array.from({ length: me.maxMissiles }, () => document.createElement('b')));
+  $('end').hidden = true; input.capture(); setMode('fly'); return g;
+}
+const newGame = combat => { audio.unlock(); launchGame({ bots: pref.bots, diff: pref.diff, combat }); };
+function resume() { save(); audio.unlock(); input.capture(); setMode('fly'); }
+function toMenu() { input.release(); clearGame(); jet = newJet(1100, 420, 3300, .6); model.clearTrails(); model.visible = true; setMode('menu'); }
+
+/* ---------- Pilot: Name, Jet, Farbe ---------- */
+function paintJet() { if (model.type !== pref.type) { model.dispose(); model = new JetModel(scene, pref.color, pref.type); } model.setColor(pref.color); }
+$('name').value = pref.name; $('name').oninput = () => { pref.name = $('name').value.trim().slice(0, 12) || 'Pilot'; save(); };
+const COLORS = [0xff5a3c, 0xffc83d, 0x59d67a, 0x3fb7ff, 0x5a6cff, 0xb77bff, 0xff7ac0, 0xf4f1ee, 0x2f2a3c];
+$('colors').replaceChildren(...COLORS.map((c, i) => { const l = document.createElement('label'), r = document.createElement('input'); r.type = 'radio'; r.name = 'color'; r.checked = pref.color === c; r.ariaLabel = ['Rot', 'Gelb', 'Grün', 'Hellblau', 'Blau', 'Violett', 'Pink', 'Weiss', 'Schwarz'][i]; l.style.background = '#' + c.toString(16).padStart(6, '0'); r.onchange = () => setColor(c); l.append(r); return l; }));
+const hex = c => '#' + c.toString(16).padStart(6, '0'); $('anyColor').value = hex(pref.color); $('anyColor').oninput = () => setColor(parseInt($('anyColor').value.slice(1), 16));
+function setColor(c) { pref.color = c; $('anyColor').value = hex(c); [...$('colors').children].forEach((l, i) => { l.firstChild.checked = COLORS[i] === c; }); paintJet(); save(); }
+for (const e of document.querySelectorAll('[name=type]')) { e.checked = e.value === pref.type; e.onchange = () => { pref.type = e.value; paintJet(); save(); audio.unlock(); audio.play('click'); }; }
+for (const e of document.querySelectorAll('[name=play]')) { e.checked = e.value === pref.play; e.onchange = () => { pref.play = e.value; save(); showPlay(); }; }
+function showPlay() { $('solo').hidden = pref.play !== 'solo'; $('online').hidden = pref.play !== 'online'; }
+
+/* ---------- Online-Raum ---------- */
+let busy = false, lobbyKey = '';
+const fail = t => { $('netErr').textContent = t || ''; };
+async function openRoom(code) {
+  if (busy) return; busy = true; audio.unlock(); fail(''); $('create').disabled = $('join').disabled = true; $('netErr').textContent = code ? 'Raum wird gesucht …' : 'Raum wird erstellt …';
+  const s = new Session(pref, { round: c => launchGame({ id: s.uid, team: s.team, teams: c.mode === 'team', bots: 0 }), lobby: () => s === net && drawLobby(), note: t => { if (mode === 'fly') say(t, 2.5); } });
+  try { if (code) { net = s; await s.join(code); } else { await s.create(); net = s; } fail(''); } catch (e) { s.leave(); if (net === s) net = null; if (mode === 'fly') toMenu(); fail(e.message); }
+  busy = false; $('create').disabled = $('join').disabled = false; lobbyKey = ''; drawLobby();
+}
+function leaveRoom() { net?.leave(); net = null; lobbyKey = ''; drawLobby(); toMenu(); }
+$('create').onclick = () => openRoom(null); $('join').onclick = () => { const c = $('code').value.toUpperCase().replace(/[^A-Z0-9]/g, ''); if (c.length !== 4) return fail('Der Code hat vier Zeichen.'); openRoom(c); };
+$('code').onkeydown = e => { if (e.key === 'Enter') $('join').click(); }; $('leave').onclick = leaveRoom;
+$('copy').onclick = async () => { const link = onClaude() ? net.code : location.href.split('#')[0] + '#' + net.code; try { await navigator.clipboard.writeText(link); $('copy').textContent = 'Kopiert'; } catch { $('copy').textContent = 'Bitte abtippen'; } setTimeout(() => $('copy').textContent = copyText(), 1800); };
+const copyText = () => onClaude() ? 'Code kopieren' : 'Link kopieren'; $('copy').textContent = copyText();
+$('swap').onclick = () => { net.team = 1 - net.team; if (me) me.team = net.team; };
+$('startNet').onclick = () => { audio.unlock(); net.startRound(); };
+for (const k of ['mode', 'fill', 'ndiff']) for (const e of document.querySelectorAll(`[name=${k}]`)) e.onchange = () => { if (net?.isHost) net.cfg = { ...net.cfg, [k === 'ndiff' ? 'diff' : k]: k === 'fill' ? +e.value : e.value }; };
+function drawLobby() {
+  const c = net?.cfg, list = net ? net.roster() : [], key = net && !busy ? JSON.stringify([list, c.mode, c.fill, c.diff, c.ph, net.isHost, net.trouble]) : 'aus' + busy; if (key === lobbyKey) return; lobbyKey = key;
+  const inRoom = !!net && !busy; $('gate').hidden = inRoom; $('lobby').hidden = !inRoom; $('modeRow').hidden = inRoom; if (!inRoom) return;
+  $('roomCode').textContent = net.code; $('players').replaceChildren(...list.map(p => { const li = document.createElement('li'), dot = document.createElement('i'); dot.style.background = hex(p.color); li.append(dot, `${p.name}${p.me ? ' (du)' : ''}, ${TYPES[p.type].name}${c.mode === 'team' ? ', Team ' + TEAM[p.team] : ''}${p.host ? ', Host' : ''}${p.away ? ', gerade weg' : ''}`); return li; }));
+  for (const [k, v] of [['mode', c.mode], ['fill', c.fill], ['ndiff', c.diff]]) for (const e of document.querySelectorAll(`[name=${k}]`)) { e.checked = e.value === String(v); e.disabled = !net.isHost; }
+  $('swap').hidden = c.mode !== 'team' || c.ph === 'play'; $('swap').textContent = `Zu Team ${TEAM[1 - net.team]} wechseln`; $('startNet').hidden = !net.isHost; $('waitNet').hidden = net.isHost; $('waitNet').textContent = net.trouble ? 'Verbindung unterbrochen, wird wiederhergestellt …' : 'Der Host startet die Runde.';
+  $('again').hidden = !net.isHost;
+}
+available().then(a => { $('net').textContent = a.text; $('net').className = a.ok ? 'ok' : 'no'; if (!a.ok) $('create').disabled = $('join').disabled = true; });
+{ const h = location.hash.slice(1).toUpperCase(); if (/^[A-Z0-9]{4}$/.test(h)) { $('code').value = h; pref.play = 'online'; for (const e of document.querySelectorAll('[name=play]')) e.checked = e.value === 'online'; } }
+showPlay(); addEventListener('pagehide', () => net?.leave());
+
+$('go').onclick = () => newGame(true); $('free').onclick = () => newGame(false); $('resume').onclick = resume; $('quit').onclick = () => net ? leaveRoom() : toMenu();
+$('again').onclick = () => net ? $('startNet').click() : newGame(true); $('toMenu').onclick = toMenu;
+const drawMute = () => { $('mute').setAttribute('aria-pressed', audio.isMuted()); $('mute').textContent = audio.isMuted() ? 'Ton aus' : 'Ton an'; };
+const toggleMute = () => { audio.unlock(); audio.setMuted(!audio.isMuted()); pref.muted = audio.isMuted(); save(); drawMute(); }; $('mute').onclick = e => { toggleMute(); e.currentTarget.blur(); };
+audio.setMuted(!!pref.muted); drawMute(); addEventListener('keydown', e => { if (e.code === 'KeyM' && !e.repeat && !e.target.matches?.('input')) toggleMute(); });
+input.init(canvas, fromLock => { if (mode === 'fly') { input.release(); setMode('pause'); } else if (mode === 'pause' && !fromLock) resume(); });
+canvas.addEventListener('mousedown', () => { if (mode === 'fly' && !input.locked()) input.capture(); });
+document.addEventListener('visibilitychange', () => { net?.setAway(document.hidden); if (document.hidden && mode === 'fly') { input.release(); setMode('pause'); } });
+if (input.isTouch) root.classList.add('touch');
+input.initTouch($('pad'), $('knob'), [[$('tBurn'), 'burn'], [$('tBrake'), 'brake'], [$('tRoll'), 'roll'], [$('tFire'), 'fire'], [$('tMis'), 'missile'], [$('tFlare'), 'flare']]);
+$('tPause').onclick = () => { if (mode === 'fly') setMode('pause'); };
+
+/* ---------- Ereignisse aus dem Kampf ---------- */
+const HOW = { kanone: 'Kanone', rakete: 'Rakete', ramme: 'Zusammenstoss', boden: 'Absturz' }, ZERO = new THREE.Vector3(); let note = '', noteT = 0;
+const say = (t, s = 1.8) => { note = t; noteT = s; };
+const side = new THREE.Vector3();
+function sound(name, pos) { side.copy(pos).sub(camera.position); const d = side.length(), x = side.dot(v.set(1, 0, 0).applyQuaternion(camera.quaternion)) / (d || 1); audio.play(name, Math.min(1, 260 / (d + 160)) * Math.max(0, 1 - d / 2600), x * .8); }
+function onEvent(type, e) {
+  if (type === 'add') { const mine = e.f === me; models.set(e.f, mine ? model : new JetModel(scene, e.f.color, e.f.type)); if (!mine) { const m = models.get(e.f); m.body.scale.setScalar(1.7); m.visible = false; } return; } // Gegner grösser zeichnen, damit man sie auf Distanz erkennt
+  if (type === 'remove') { const m = models.get(e.f); models.delete(e.f); if (m && m !== model) m.dispose(); return; }
+  if (type === 'vanish') { const m = models.get(e.f); if (m) m.visible = false; return; }
+  if (type === 'shot') e.f === me ? audio.play('gun') : sound('gun', e.pos); else if (type === 'missile') e.f === me ? audio.play('missile') : sound('missile', e.f.jet.pos); else if (type === 'flare') e.f === me ? audio.play('flare') : sound('flare', e.f.jet.pos);
+  else if (type === 'boom') sound('boom', e.pos); else if (type === 'kill') { e.to === me ? audio.play('boom') : sound('boom', e.to.jet.pos); if (e.by === me && e.to !== me) audio.play('kill'); } else if (type === 'end') audio.play('end'); else if (type === 'spawn' && e.f === me) audio.play('spawn');
+  else if (type === 'hit') { if (e.by === me && e.to !== me) audio.play('hit'); if (e.to === me) audio.play('hurt'); }
+  if (type === 'spawn') { const m = models.get(e.f); if (m) { m.clearTrails(); m.visible = true; } if (e.f === me) { jet = me.jet; snapCamera(); shake = 0; } }
+  else if (type === 'shot') { if (e.f === me) shake = Math.max(shake, .05); fx.emit(e.pos, e.f.jet.vel, { life: .05, size: 1.1, end: .3, color: 0xfff0b0 }); }
+  else if (type === 'spark') for (let i = 0; i < 4; i++) { w.set(Math.random() - .5, Math.random() - .5, Math.random() - .5).multiplyScalar(70).add(e.vel); v.set(Math.random() - .5, Math.random() - .5, Math.random() - .5).multiplyScalar(7).add(e.pos); fx.emit(v, w, { life: .25 + Math.random() * .2, size: 1.3, end: .1, color: i % 2 ? 0xffe08a : 0xff8a3c }); }
+  else if (type === 'puff') fx.emit(e.pos, w.set(0, 14, 0), { life: .5, size: 1.5, end: 5, color: 0xd9a58c });
+  else if (type === 'boom') fx.explode(e.pos, e.vel, .7);
+  else if (type === 'fooled') say('Rakete abgeschüttelt');
+  else if (type === 'hit') {
+    if (e.by === me && e.to !== me) over.hit = 1;
+    if (e.to === me) { shake = Math.max(shake, e.how === 'kanone' ? .22 : 1); $('hurt').style.opacity = e.how === 'kanone' ? .45 : .9; if (e.by !== me && !over.hurt.some(x => x.from === e.by && x.t > .6)) over.hurt.push({ from: e.by, t: 1.1 }); }
+  } else if (type === 'kill') {
+    fx.explode(e.to.jet.pos, e.to.jet.vel, 1.5); { const m = models.get(e.to); if (m) m.visible = false; }
+    if (e.to === me) { shake = 1.4; me.jet.vel.multiplyScalar(.15); } else if (e.by === me) { over.kill = 1; say(`${e.to.name} abgeschossen`); }
+    if (game?.combat) { const li = document.createElement('li'); li.textContent = e.by ? `${e.by.name}  ›  ${e.to.name}  (${HOW[e.how]})` : `${e.to.name} ist abgestürzt`; if (e.by === me || e.to === me) li.className = 'me'; $('feed').prepend(li); while ($('feed').children.length > 4) $('feed').lastChild.remove(); setTimeout(() => li.remove(), 6000); }
+  } else if (type === 'end') finish();
+}
+function table(el, list) { el.replaceChildren(...list.map(([f, pos, full]) => { const tr = document.createElement('tr'); if (f === me) tr.className = 'me'; else if (game.teams) tr.className = 'team' + f.team; const cells = full ? [pos, f.name, f.kills, f.deaths, f.local && f.shots ? Math.round(f.hits / f.shots * 100) + ' %' : '–'] : [pos, f.name, f.kills]; for (const c of cells) { const td = document.createElement('td'); td.textContent = c; tr.append(td); } return tr; })); }
+function finish() {
+  input.release(); const r = game.rank(), p = r.indexOf(me) + 1, top = r.filter(f => f.kills === r[0].kills).length;
+  const t0 = game.teamKills(0), t1 = game.teamKills(1);
+  $('result').textContent = game.teams ? (t0 === t1 ? `Unentschieden, ${t0} : ${t1}` : `Team ${TEAM[t0 > t1 ? 0 : 1]} gewinnt ${Math.max(t0, t1)} : ${Math.min(t0, t1)}`) : p === 1 ? (top > 1 && r[1].deaths === me.deaths ? 'Unentschieden an der Spitze' : 'Sieg!') : `Platz ${p} von ${r.length}`; table($('final'), r.map((f, i) => [f, i + 1, true])); $('toMenu').textContent = net ? 'Zur Lobby' : 'Zum Menü'; $('again').textContent = net ? 'Nächste Runde' : 'Nochmal'; $('again').hidden = !!net && !net.isHost; setMode('end');
+}
+
+/* ---------- Anzeige ---------- */
+const map = mapImage(), radar = $('radar'), rg = radar.getContext('2d'), RS = 168; radar.width = radar.height = RS * 2;
+function drawRadar() {
+  const c = RS, range = 1700, k = c / range; f0.set(0, 0, -1).applyQuaternion(jet.q); const hd = Math.atan2(f0.x, -f0.z);
+  rg.setTransform(1, 0, 0, 1, 0, 0); rg.clearRect(0, 0, c * 2, c * 2); rg.save(); rg.beginPath(); rg.arc(c, c, c - 3, 0, 7); rg.clip();
+  rg.fillStyle = 'rgba(38,20,54,.62)'; rg.fillRect(0, 0, c * 2, c * 2);
+  rg.translate(c, c); rg.rotate(-hd); rg.scale(k, k); rg.translate(-jet.pos.x, -jet.pos.z);
+  rg.globalAlpha = .8; rg.drawImage(map, -SIZE / 2 - 12, -SIZE / 2 - 12, SIZE + 25, SIZE + 25); rg.globalAlpha = 1;
+  rg.strokeStyle = '#ff5a3c'; rg.lineWidth = 22; rg.setLineDash([120, 80]); rg.beginPath(); rg.arc(0, 0, EDGE, 0, 7); rg.stroke(); rg.setLineDash([]);
+  if (game?.combat) for (const o of game.fighters) if (o !== me && !o.dead && o.jet) { let dx = o.jet.pos.x - jet.pos.x, dz = o.jet.pos.z - jet.pos.z; const l = Math.hypot(dx, dz), m = Math.min(1, (range - 90) / l); rg.globalAlpha = m < 1 ? .55 : 1; rg.fillStyle = o === me.lock ? '#ffc83d' : game.foe(o, me) ? '#ff5a3c' : '#7fd6ff'; rg.beginPath(); rg.arc(jet.pos.x + dx * m, jet.pos.z + dz * m, m < 1 ? 60 : 85, 0, 7); rg.fill(); rg.globalAlpha = 1; }
+  if (game) for (const m of game.missiles) if (m.target === me) { rg.fillStyle = '#fff'; rg.beginPath(); rg.arc(m.pos.x, m.pos.z, 50, 0, 7); rg.fill(); }
+  rg.restore();
+  rg.strokeStyle = 'rgba(255,233,207,.55)'; rg.lineWidth = 3; rg.beginPath(); rg.arc(c, c, c - 3, 0, 7); rg.stroke();
+  rg.fillStyle = '#fff'; rg.beginPath(); rg.moveTo(c, c - 15); rg.lineTo(c + 10, c + 11); rg.lineTo(c, c + 5); rg.lineTo(c - 10, c + 11); rg.fill();
+}
+const f0 = new THREE.Vector3(); let boardKey = '', hudT = 0, fpsN = 0, fpsT = 0;
+const put = (el, t) => { if (el.textContent !== t) el.textContent = t; };
+function drawHud(inp, dt) {
+  camera.updateMatrixWorld(); // Zielpunkt der Nase
+  v.set(0, 0, -900).applyQuaternion(jet.q).add(jet.pos).project(camera);
+  const nose = { x: (v.x * .5 + .5) * innerWidth, y: (-v.y * .5 + .5) * innerHeight }; $('nose').style.transform = `translate(${nose.x}px,${nose.y}px)`; $('nose').hidden = $('aim').hidden = me.dead;
+  if (game.combat) over.draw(game, camera, nose, time, dt); else over.clear(); noteT -= dt;
+  const R = Math.min(innerWidth, innerHeight) * .15; $('aim').style.transform = `translate(${innerWidth / 2 + inp.sx * R}px,${innerHeight / 2 - inp.sy * R}px)`;
+  if ((hudT += dt) < .05) return; hudT = 0;
+  put($('spd'), String(Math.round(jet.speed * 5 / 10) * 10)); put($('alt'), String(Math.max(0, Math.round(jet.pos.y / 5) * 5)));
+  $('en').style.transform = `scaleX(${jet.energy})`; $('energy').classList.toggle('empty', jet.empty);
+  let msg = '', cls = '';
+  const F = game.combat;
+  if (net?.trouble) msg = 'Verbindung unterbrochen, wird wiederhergestellt …';
+  else if (me.dead) msg = `${me.killer ? `Abgeschossen von ${me.killer.name}` : 'Abgestürzt'}. Neustart in ${Math.max(1, Math.ceil(me.deadT))}`;
+  else if (me.incoming) { msg = me.flareT ? 'Rakete! Fassrolle!' : input.isTouch ? 'Rakete! Täuschkörper!' : 'Rakete! Leertaste!'; cls = 'alarm'; }
+  else if (jet.warn) { msg = jet.vel.y < -12 ? 'Hochziehen' : 'Ausweichen'; cls = 'alarm'; }
+  else if (jet.edge > 0) msg = 'Kampfgebiet endet. Autopilot dreht um.';
+  else if (noteT > 0) msg = note;
+  else if (me.protect > 0) msg = `Schutz ${Math.ceil(me.protect)}`;
+  if (F) {
+    $('hp').style.transform = `scaleX(${Math.max(0, me.hp) / me.maxHp})`; $('life').classList.toggle('empty', me.hp < me.maxHp * .35);
+    $('ht').style.transform = `scaleX(${me.heat})`; $('heat').classList.toggle('empty', me.hot); put($('heatL'), me.hot ? 'Überhitzt' : 'Kanone');
+    const s = Math.ceil(game.time); put($('clock'), `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`); $('clock').classList.toggle('low', s <= 30);
+    [...$('mis').children].forEach((e, i) => e.classList.toggle('on', i < me.missiles)); put($('fla'), me.flareT ? `Täuschkörper ${Math.ceil(me.flareT)} s` : 'Täuschkörper bereit'); $('fla').classList.toggle('off', !!me.flareT);
+    if (game.teams) { put($('t0'), `Rot ${game.teamKills(0)}`); put($('t1'), `Blau ${game.teamKills(1)}`); }
+    $('tMis').classList.toggle('rdy', me.lockT >= W.lockTime && me.missiles > 0); $('tFlare').classList.toggle('off', !!me.flareT);
+    const r = game.rank(), p = r.indexOf(me), rows = r.slice(0, 3).map((f, i) => [f, i + 1]); if (p > 2) rows.push([me, p + 1]); const key = rows.map(([f, i]) => i + f.name + f.kills).join(); if (key !== boardKey) { boardKey = key; table($('board'), rows); }
+  }
+  put($('msg'), msg); $('msg').className = cls; drawRadar();
+}
+
+/* ---------- Ablauf ---------- */
+function menuPilot() { // Jet kreist hinter dem Menü über dem Meer
+  let top = 0; for (let t = 0; t < 5; t += .5) top = Math.max(top, ground(jet.pos.x + jet.vel.x * t, jet.pos.z + jet.vel.z * t));
+  f0.set(0, 0, -1).applyQuaternion(jet.q); return { x: .22, y: Math.max(-.4, Math.min(.6, (top + 190 - jet.pos.y) / 160 - f0.y * 2)), sx: 0, sy: 0 };
+}
+function tick(dt) {
+  time += dt; let inp = { x: 0, y: 0, sx: 0, sy: 0 };
+  if (mode === 'menu') { inp = menuPilot(); const n = Math.max(1, Math.ceil(dt * 90)); for (let i = 0; i < n; i++) step(jet, inp, dt / n); if (jet.crashed) jet = newJet(1100, 420, 3300, .6); model.update(jet, time, dt, camera.position); }
+  else if (mode === 'fly' || mode === 'pause' && net) {
+    if (mode === 'fly') inp = input.read(); else if (jet.warn) inp.y = 1; net?.apply(dt); const n = Math.ceil(dt * 40); for (let i = 0; i < n && !game.over; i++) { game.step(dt / n, inp); inp.missile = inp.flare = false; }
+    jet = me.jet;
+  }
+  if (game) for (const f of game.fighters) {
+    const m = models.get(f), j = f.jet; if (!m || !j) continue; if (!f.dead) m.visible = !(f.protect > 0 && Math.sin(time * 28) > .6);
+    m.update(j, time, dt, camera.position); if (!f.dead) m.visible = true;
+    if (f.dead || mode !== 'fly' && !net) continue;
+    if (f !== me && !me.dead) { const d = j.pos.distanceTo(me.jet.pos); if (d < 95 && f.passD > 95 && w.copy(j.vel).sub(me.jet.vel).length() > 150) sound('fly', j.pos); f.passD = d; }
+    if (j.spray) for (let i = 0; i < 2; i++) { v.set(j.pos.x + (Math.random() - .5) * 9, 1, j.pos.z + (Math.random() - .5) * 9); w.set((Math.random() - .5) * 40, 16 + Math.random() * 26, (Math.random() - .5) * 40).addScaledVector(j.vel, .35); fx.emit(v, w, { life: .7, size: .8, end: 2.6, color: 0xfff0e6, g: 45 }); }
+    if (f.hp < f.maxHp * .6 && (f.smokeT -= dt) <= 0) { // Rauch, bei schwerem Schaden mit Feuer
+      const bad = f.hp < f.maxHp * .3; f.smokeT = bad ? .035 : .07; v.set((Math.random() - .5) * 2, .4, 5).applyQuaternion(j.q).add(j.pos); w.copy(j.vel).multiplyScalar(.25);
+      fx.emit(v, w, { life: bad ? 1.3 : .9, size: 1.1, end: bad ? 6 : 4, color: bad ? 0x3a2c40 : 0x8b7a90, drag: 1.5, g: -5 }); if (bad) fx.emit(v, j.vel, { life: .16, size: 1.8, end: .4, color: 0xff8a3c });
+    }
+  }
+  view.update(game, time, dt, camera.position); $('hurt').style.opacity = Math.max(0, $('hurt').style.opacity - dt * 1.8);
+  fx.update(dt); updateCamera(dt); wind.update(camera.position, jet.vel, mode === 'fly' && !me.dead ? jet.speed : 0); world.update(time, camera.position);
+  if (mode === 'fly') { drawHud(inp, dt); audio.engine(me, dt); if (jet.rollT && !rolling) audio.play('roll'); rolling = jet.rollT; }
+  $('cloud').style.opacity = (world.inCloud(camera.position) * .92).toFixed(2);
+}
+function updateCamera(dt) {
+  const e = r => 1 - Math.exp(-r * dt);
+  if (mode === 'menu') {
+    const a = time * .10 + 2.5; v.set(Math.cos(a) * 21, 4.5, Math.sin(a) * 21).add(jet.pos); camera.position.copy(v); camera.up.set(0, 1, 0);
+    // Jet rechts neben dem Menü zeigen
+    w.set(-Math.sin(a), 0, Math.cos(a)).multiplyScalar(innerWidth > 760 ? 7.5 : 0).add(jet.pos); if (innerWidth <= 760) w.y -= 5; camera.lookAt(w); fov = 58;
+  } else {
+    const dead = me.dead; if (!dead) camQ.slerp(jet.q, e(4.8)); // zieht leicht nach
+    const push = (jet.speed - me.spec.cruise) / (me.spec.burn - me.spec.cruise);
+    camBack += ((dead ? 40 : 22 + push * 5 + (jet.burning ? 3 : 0) - (jet.braking ? 4 : 0)) - camBack) * e(3);
+    camera.position.set(0, 6.4, camBack).applyQuaternion(camQ).add(jet.pos);
+    const g = Math.max(0, ground(camera.position.x, camera.position.z)) + 2.5; if (camera.position.y < g) camera.position.y = g;
+    camera.quaternion.copy(camQ);
+    v.set(0, 0, 1).applyQuaternion(camQ); camera.rotateZ(-jet.sx * .16); // Kamera legt sich leicht mit
+    fov += (66 + Math.max(-4, push * 30) - fov) * e(3.5);
+    shake = Math.max(0, shake - dt * 1.1); const s = Math.min(shake, 1.4) * 1.3 + Math.max(0, push - .55) * .10 + (jet.spray ? .06 : 0);
+    if (s > 0) { camera.position.x += Math.sin(time * 61) * s; camera.position.y += Math.sin(time * 73 + 2) * s; }
+  }
+  if (Math.abs(camera.fov - fov) > .02) { camera.fov = fov; camera.updateProjectionMatrix(); }
+}
+let prev = 0;
+function frame(now) {
+  requestAnimationFrame(frame); const ms = now - prev; prev = now; if (ms > 400) return;
+  if ((mode !== 'pause' || net) && mode !== 'end') { tick(Math.min(.05, ms / 1000)); tuneQuality(ms); }
+  fpsN++; if (now - fpsT > 1000) { put($('fps'), Math.round(fpsN * 1000 / (now - fpsT)) + ' FPS'); fpsN = 0; fpsT = now; }
+  renderer.render(scene, camera);
+}
+snapCamera(); setMode('menu'); $('load').hidden = true;
+if (!window.SKY_TEST) requestAnimationFrame(frame);
+window.skybreaker = { get jet() { return jet; }, get mode() { return mode; }, get game() { return game; }, get net() { return net; }, get me() { return me; }, openRoom, tick, newGame, toMenu, audio, scene, camera, renderer, input, render: () => renderer.render(scene, camera) };

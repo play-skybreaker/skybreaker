@@ -1,0 +1,63 @@
+// Verbindungen. Beide Wege bieten dasselbe: jeder sendet laufend seinen ganzen Zustand, alle anderen empfangen den neuesten.
+//  - auf claude.ai: Echtzeit-Raum der Seite (Mitspieler brauchen ein Claude-Konto und eine Einladung)
+//  - selbst gehostet: direkte Browser-Verbindungen über PeerJS/WebRTC (kein Konto nötig)
+export const onClaude = () => !!window.claude?.use;
+export const makeCode = () => Array.from({ length: 4 }, () => 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'[Math.floor(Math.random() * 31)]).join('');
+const wait = ms => new Promise(r => setTimeout(r, ms));
+
+let roomP; // Echtzeit-Raum nur einmal anfordern
+const getRoom = () => roomP ||= Promise.race([window.claude.use('room').catch(() => null), wait(20000).then(() => null)]);
+
+export async function available() {
+  if (!onClaude()) return { ok: true, text: 'Online bereit. Freunde brauchen nur den Link zu dieser Seite.' };
+  const room = await getRoom();
+  const no = { ok: false, text: 'Online geht hier nur angemeldet und mit persönlicher Einladung zu dieser Seite. Solo geht immer.' };
+  if (!room) return no;
+  return new Promise(res => { let end = v => { end = () => {}; res(v); }; room.onConnection(c => c && end({ ok: true, text: 'Online bereit.' }), () => end(no)); setTimeout(() => end(no), 15000); });
+}
+
+class ClaudeLink {
+  async open(code) {
+    const room = await getRoom(); if (!room) throw new Error('Online ist hier nicht verfügbar.');
+    try { this.r = await room.join('sb-' + code.toLowerCase()); }
+    catch (e) { throw new Error(e.code === 'not_permitted' || e.code === 'not_granted' ? 'Dieses Konto darf hier nicht online spielen.' : 'Der Raum antwortet nicht. Versuch es nochmal.'); }
+    this.off = this.r.onPeers(c => { for (const p of [...c.joined, ...c.updated]) if (!p.sameTab && p.kind === 'viewer' && p.presence.d) this.onData(p.peer, p.presence.d); for (const p of c.left) this.onGone(p.peer); }, () => { this.dead = true; });
+  }
+  send(d) { this.r.presence({ d }).catch(() => {}); }
+  get connected() { return !this.dead && this.r.connected(); }
+  close() { this.off?.(); this.r?.leave().catch(() => {}); }
+}
+
+let libP;
+const loadPeer = () => libP ||= new Promise((ok, no) => { if (window.Peer) return ok(); const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js'; s.onload = ok; s.onerror = () => { libP = null; no(new Error('Die Online-Bibliothek konnte nicht geladen werden.')); }; document.head.append(s); });
+class PeerLink { // acht feste Plätze pro Code; wer kommt, nimmt den ersten freien und verbindet sich mit allen anderen
+  constructor() { this.conns = new Map(); this.tries = new Map(); }
+  name(code, n) { return `skybreaker-v1-${code}-${n}`; }
+  claim(id) {
+    return new Promise((ok, no) => {
+      const p = new window.Peer(id, { debug: 0, ...(window.SKY_PEER || {}) }), t = setTimeout(() => { p.destroy(); no(new Error('Der Vermittlungsserver antwortet nicht. Vielleicht blockiert dein Netz die Verbindung.')); }, 12000);
+      p.on('open', () => { clearTimeout(t); ok(p); });
+      p.on('error', e => { if (e.type === 'unavailable-id') { clearTimeout(t); p.destroy(); ok(null); } else if (!p.open && e.type !== 'peer-unavailable') { clearTimeout(t); p.destroy(); no(new Error('Keine Verbindung zum Vermittlungsserver.')); } });
+    });
+  }
+  async open(code, create) {
+    await loadPeer(); this.code = code;
+    for (this.slot = 0; this.slot < 8; this.slot++) { this.p = await this.claim(this.name(code, this.slot)); if (this.p || create) break; }
+    if (!this.p) throw Object.assign(new Error(create ? 'Code ist schon vergeben.' : 'Der Raum ist voll.'), { taken: create });
+    this.p.on('connection', c => this.adopt(+c.peer.split('-').pop(), c));
+    this.p.on('disconnected', () => { if (!this.closed) setTimeout(() => { try { if (!this.closed && !this.p.destroyed) this.p.reconnect(); } catch { /* nächster Versuch folgt */ } }, 2000); });
+    if (!create) for (let n = 0; n < 8; n++) if (n !== this.slot) this.dial(n);
+  }
+  dial(n) { if (this.closed || this.p.disconnected) return; this.adopt(n, this.p.connect(this.name(this.code, n), { reliable: false, serialization: 'json' })); }
+  adopt(n, c) {
+    if (!c || !(n >= 0 && n < 8)) return;
+    c.on('open', () => { this.conns.set(n, c); this.tries.set(n, 0); if (this.last) c.send(this.last); });
+    c.on('data', d => this.onData(n, d));
+    const gone = () => { if (this.conns.get(n) !== c) return; this.conns.delete(n); this.onGone(n); const k = (this.tries.get(n) || 0) + 1; this.tries.set(n, k); if (k < 4) setTimeout(() => { if (!this.conns.has(n)) this.dial(n); }, 1500 * k); };
+    c.on('close', gone); c.on('error', gone); c.on('iceStateChanged', s => { if (s === 'failed' || s === 'closed') gone(); });
+  }
+  send(d) { this.last = d; for (const c of this.conns.values()) if (c.open && (c.dataChannel?.bufferedAmount || 0) < 24000) c.send(d); }
+  get connected() { return !this.closed && (this.conns.size > 0 || !this.p.disconnected); }
+  close() { this.closed = true; this.p?.destroy(); }
+}
+export const newLink = () => onClaude() ? new ClaudeLink() : new PeerLink();
