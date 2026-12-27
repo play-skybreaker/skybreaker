@@ -26,7 +26,8 @@ const store = { get: () => { try { return JSON.parse(localStorage.skybreaker || 
 const pref = Object.assign({ diff: 'mittel', bots: 5, name: 'Pilot', color: 0xff5a3c, type: 'sturm', play: 'solo', muted: false }, store.get().pref); if (!TYPES[pref.type]) pref.type = 'sturm';
 let model = new JetModel(scene, pref.color, pref.type);
 Object.assign(input.opts, store.get().opts); $('invert').checked = input.opts.invert; $('sens').value = input.opts.sens;
-$('fine').checked = pref.fine ?? !input.isTouch; world.setDetail($('fine').checked); let fineOff = false; // Handy: standardmässig aus
+$('fine').checked = pref.fine ?? !input.isTouch; world.setDetail($('fine').checked); $('vol').checked = pref.vol ?? !input.isTouch; world.setClouds($('vol').checked); let fineOff = false, volOff = false; // Handy: standardmässig aus
+$('vol').onchange = () => { pref.vol = $('vol').checked; volOff = false; world.setClouds(pref.vol); save(); };
 $('fine').onchange = () => { pref.fine = $('fine').checked; fineOff = false; world.setDetail(pref.fine); save(); };
 const save = () => { input.opts.invert = $('invert').checked; input.opts.sens = +$('sens').value; store.set({ opts: input.opts, pref }); };
 for (const k of ['diff', 'bots']) for (const e of document.querySelectorAll(`[name=${k}]`)) { e.checked = e.value === String(pref[k]); e.onchange = () => { pref[k] = k === 'bots' ? +e.value : e.value; save(); }; }
@@ -38,7 +39,8 @@ function resize() { const w = innerWidth, h = innerHeight; renderer.setPixelRati
 addEventListener('resize', resize); resize();
 function tuneQuality(ms) { // zu langsam: weniger Pixel; dauerhaft flüssig: langsam zurück
   if (ms > 21) { slow++; fast = 0; } else { fast++; slow = Math.max(0, slow - 1); }
-  if (slow > 45 && ratio < .8 && $('fine').checked && !fineOff) { fineOff = true; world.setDetail(false); slow = 0; } // ruckelt es weiter, feine Oberflächen für diese Sitzung aus
+  if (slow > 45 && ratio < .85 && $('vol').checked && !volOff) { volOff = true; world.setClouds(false); slow = 0; } // zuerst die teuren Wolken aus
+  else if (slow > 45 && ratio < .8 && $('fine').checked && !fineOff) { fineOff = true; world.setDetail(false); slow = 0; } // ruckelt es weiter, feine Oberflächen für diese Sitzung aus
   else if (slow > 45 && ratio > .6) { ratio = Math.max(.6, ratio * .85); slow = 0; resize(); }
   else if (fast > 900 && ratio < Math.min(devicePixelRatio || 1, 1.75)) { ratio = Math.min(ratio * 1.12, devicePixelRatio, 1.75); fast = 0; resize(); }
 }
@@ -252,8 +254,8 @@ function frame(now) {
   requestAnimationFrame(frame); const ms = now - prev; prev = now; if (ms > 400) return;
   if ((mode !== 'pause' || net) && mode !== 'end') { tick(Math.min(.05, ms / 1000)); tuneQuality(ms); }
   fpsN++; if (now - fpsT > 1000) { put($('fps'), Math.round(fpsN * 1000 / (now - fpsT)) + ' FPS'); fpsN = 0; fpsT = now; }
-  renderer.render(scene, camera);
+  world.prepare(camera); renderer.render(scene, camera);
 }
 snapCamera(); setMode('menu'); $('load').hidden = true;
 if (!window.SKY_TEST) requestAnimationFrame(frame);
-window.skybreaker = { get jet() { return jet; }, get mode() { return mode; }, get game() { return game; }, get net() { return net; }, get me() { return me; }, openRoom, tick, newGame, toMenu, audio, scene, camera, renderer, input, render: () => renderer.render(scene, camera) };
+window.skybreaker = { get jet() { return jet; }, get mode() { return mode; }, get game() { return game; }, get net() { return net; }, get me() { return me; }, openRoom, tick, newGame, toMenu, audio, scene, camera, renderer, input, render: () => { world.prepare(camera); renderer.render(scene, camera); } };
