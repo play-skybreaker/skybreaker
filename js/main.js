@@ -5,6 +5,7 @@ import { newJet, step, SPEC } from './flight.js';
 import { Game, W, TYPES } from './combat.js';
 import { Session } from './session.js';
 import * as audio from './audio.js';
+import { Post } from './post.js';
 import { CombatView } from './view.js';
 import { Overlay } from './hud.js';
 import { JetModel } from './jet.js';
@@ -16,7 +17,7 @@ const TEAM = ['Rot', 'Blau'];
 const $ = id => document.getElementById(id), root = document.documentElement;
 const canvas = $('view');
 let renderer;
-try { renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); }
+try { renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' }); }
 catch { $('load').textContent = 'Dieser Browser kann kein WebGL anzeigen. Schalte die Hardwarebeschleunigung ein oder nimm einen anderen Browser.'; throw new Error('WebGL fehlt'); }
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(66, 1, 1, 26000);
 const world = buildWorld(scene, renderer, false), fx = new Particles(scene), wind = new Wind(scene), view = new CombatView(scene), over = new Overlay($('over'));
@@ -26,7 +27,10 @@ const store = { get: () => { try { return JSON.parse(localStorage.skybreaker || 
 const pref = Object.assign({ diff: 'mittel', bots: 5, name: 'Pilot', color: 0xff5a3c, type: 'sturm', play: 'solo', muted: false }, store.get().pref); if (!TYPES[pref.type]) pref.type = 'sturm';
 let model = new JetModel(scene, pref.color, pref.type);
 Object.assign(input.opts, store.get().opts); $('invert').checked = input.opts.invert; $('sens').value = input.opts.sens;
-$('fine').checked = pref.fine ?? !input.isTouch; world.setDetail($('fine').checked); $('vol').checked = pref.vol ?? !input.isTouch; world.setClouds($('vol').checked); let fineOff = false, volOff = false; // Handy: standardmässig aus
+$('fine').checked = pref.fine ?? !input.isTouch; world.setDetail($('fine').checked); const post = new Post(renderer), calm = matchMedia('(prefers-reduced-motion: reduce)').matches; let blurOff = false;
+post.blur = $('blur').checked = pref.blur ?? !(input.isTouch || calm); $('blur').onchange = () => { post.blur = pref.blur = $('blur').checked; blurOff = false; save(); };
+post.set(pref.look ?? (input.isTouch ? 'aus' : 'kino')); for (const e of document.querySelectorAll('[name=look]')) { e.checked = e.value === post.look; e.onchange = () => { pref.look = e.value; post.set(e.value); save(); }; }
+$('vol').checked = pref.vol ?? !input.isTouch; world.setClouds($('vol').checked); let fineOff = false, volOff = false; // Handy: standardmässig aus
 $('vol').onchange = () => { pref.vol = $('vol').checked; volOff = false; world.setClouds(pref.vol); save(); };
 $('fine').onchange = () => { pref.fine = $('fine').checked; fineOff = false; world.setDetail(pref.fine); save(); };
 const save = () => { input.opts.invert = $('invert').checked; input.opts.sens = +$('sens').value; store.set({ opts: input.opts, pref }); };
@@ -40,6 +44,7 @@ addEventListener('resize', resize); resize();
 function tuneQuality(ms) { // zu langsam: weniger Pixel; dauerhaft flüssig: langsam zurück
   if (ms > 21) { slow++; fast = 0; } else { fast++; slow = Math.max(0, slow - 1); }
   if (slow > 45 && ratio < .85 && $('vol').checked && !volOff) { volOff = true; world.setClouds(false); slow = 0; } // zuerst die teuren Wolken aus
+  else if (slow > 45 && ratio < .85 && post.blur && !blurOff) { blurOff = true; post.blur = false; slow = 0; }
   else if (slow > 45 && ratio < .8 && $('fine').checked && !fineOff) { fineOff = true; world.setDetail(false); slow = 0; } // ruckelt es weiter, feine Oberflächen für diese Sitzung aus
   else if (slow > 45 && ratio > .6) { ratio = Math.max(.6, ratio * .85); slow = 0; resize(); }
   else if (fast > 900 && ratio < Math.min(devicePixelRatio || 1, 1.75)) { ratio = Math.min(ratio * 1.12, devicePixelRatio, 1.75); fast = 0; resize(); }
@@ -249,13 +254,14 @@ function updateCamera(dt) {
   }
   if (Math.abs(camera.fov - fov) > .02) { camera.fov = fov; camera.updateProjectionMatrix(); }
 }
+function draw(dt) { world.prepare(camera); const fly = mode === 'fly' && !me.dead; post.render(scene, camera, jet.vel, fly ? jet.speed : 0, mode === 'pause' && !net ? 0 : dt); }
 let prev = 0;
 function frame(now) {
   requestAnimationFrame(frame); const ms = now - prev; prev = now; if (ms > 400) return;
   if ((mode !== 'pause' || net) && mode !== 'end') { tick(Math.min(.05, ms / 1000)); tuneQuality(ms); }
   fpsN++; if (now - fpsT > 1000) { put($('fps'), Math.round(fpsN * 1000 / (now - fpsT)) + ' FPS'); fpsN = 0; fpsT = now; }
-  world.prepare(camera); renderer.render(scene, camera);
+  draw(Math.min(.1, ms / 1000));
 }
 snapCamera(); setMode('menu'); $('load').hidden = true;
 if (!window.SKY_TEST) requestAnimationFrame(frame);
-window.skybreaker = { get jet() { return jet; }, get mode() { return mode; }, get game() { return game; }, get net() { return net; }, get me() { return me; }, openRoom, tick, newGame, toMenu, audio, scene, camera, renderer, input, render: () => { world.prepare(camera); renderer.render(scene, camera); } };
+window.skybreaker = { get jet() { return jet; }, get mode() { return mode; }, get game() { return game; }, get net() { return net; }, get me() { return me; }, openRoom, tick, newGame, toMenu, audio, scene, camera, renderer, input, post, draw, render: () => draw(1 / 60) };
