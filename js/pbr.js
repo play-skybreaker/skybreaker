@@ -2,8 +2,8 @@
 import * as THREE from './three.js';
 
 /** Himmel als Umgebungslicht vorberechnen; skyGLSL liefert skyCol(richtung) in Bildschirmfarben */
-export function skyEnvironment(renderer, skyGLSL) {
-  const s = new THREE.Scene(), m = new THREE.Mesh(new THREE.SphereGeometry(10, 48, 24), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false,
+export function skyEnvironment(renderer, skyGLSL, lut) {
+  const s = new THREE.Scene(), m = new THREE.Mesh(new THREE.SphereGeometry(10, 48, 24), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, uniforms: { skyLUT: { value: lut } },
     vertexShader: 'varying vec3 d; void main(){ d = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
     fragmentShader: `varying vec3 d; ${skyGLSL}
       void main(){ vec3 n = normalize(d); vec3 c = pow(skyCol(vec3(n.x, max(n.y, 0.), n.z)), vec3(2.2));

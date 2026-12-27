@@ -40,8 +40,8 @@ body{background:#c96a5c;color:var(--cream);font:500 16px/1.4 "Barlow Semi Conden
 #radar{position:absolute;left:calc(20px + var(--safe-l));bottom:calc(20px + var(--safe-b));width:168px;height:168px}
 #fps{position:absolute;right:calc(92px + var(--safe-r));top:22px;font-size:14px;opacity:.8}
 #msg{position:absolute;top:15%;left:0;right:0;text-align:center;font-size:24px;font-weight:700}
-#msg.alarm{color:#fff;font:900 44px/1 "Big Shoulders Display",Impact,sans-serif}#msg.alarm:not(:empty){animation:bl .28s steps(2) infinite}
-@keyframes bl{50%{color:var(--coral)}}
+#msg.alarm{color:#fff;text-shadow:0 2px 6px #2a1238,0 0 2px #2a1238;font:900 44px/1 "Big Shoulders Display",Impact,sans-serif}#msg.alarm:not(:empty){animation:bl .28s steps(2) infinite}
+@keyframes bl{50%{color:#ffe34d}}
 .tc{display:none;position:fixed}.touch .tc{display:block}[data-mode=menu] .tc,[data-mode=pause] .tc{display:none}
 #pad{left:0;top:0;bottom:0;width:46%}
 #pad i{position:absolute;left:calc(100px + var(--safe-l));top:calc(100% - 110px);width:0;height:0;opacity:.6}#pad i.on{opacity:1}

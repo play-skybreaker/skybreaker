@@ -1,44 +1,9 @@
 // Karte: Himmel, Dunst, Inseln, Meer, Wolken, Bäume, Felsbögen + Höhenabfrage für Kollisionen
 import * as THREE from './three.js';
+import { SUN, SUN_COLOR, SKY_GLSL, skyLUT } from './atmo.js';
 import { skyEnvironment, terrainMaterial, grainShared } from './pbr.js';
 
 export const SIZE = 10000, N = 500, CELL = SIZE / N, EDGE = 4300, CEIL = 1700;
-export const SUN = new THREE.Vector3(0.34, 0.17, -0.92).normalize();
-
-/* ---------- Himmel und richtungsabhängiger Dunst ---------- */
-const SKY_GLSL = `
-const vec3 SUND = vec3(${SUN.x.toFixed(5)},${SUN.y.toFixed(5)},${SUN.z.toFixed(5)});
-vec3 skyCol(vec3 d){
-  d = normalize(d);
-  float h = max(d.y, 0.0);
-  float s = max(dot(d, SUND), 0.0);
-  float side = 0.5 + 0.5 * dot(normalize(d.xz + vec2(1e-4)), normalize(SUND.xz));
-  side *= side;
-  vec3 hor = mix(vec3(0.60,0.42,0.58), vec3(1.0,0.66,0.38), side);
-  vec3 mid = mix(vec3(0.40,0.31,0.55), vec3(0.93,0.45,0.42), side);
-  vec3 top = vec3(0.15,0.17,0.38);
-  vec3 c = mix(hor, mid, smoothstep(0.0, 0.20, h));
-  c = mix(c, top, smoothstep(0.10, 0.75, h));
-  c += vec3(1.0,0.55,0.22) * pow(s, 7.0) * 0.22;
-  c += vec3(1.0,0.78,0.45) * pow(s, 70.0) * 0.40;
-  return c;
-}`;
-const C = THREE.ShaderChunk;
-C.fog_pars_vertex = `#ifdef USE_FOG
-varying float vFogDepth; varying vec3 vFogDir;
-#endif`;
-C.fog_vertex = `#ifdef USE_FOG
-vFogDepth = length(mvPosition.xyz); vFogDir = transpose(mat3(viewMatrix)) * mvPosition.xyz;
-#endif`;
-C.fog_pars_fragment = `#ifdef USE_FOG
-uniform vec3 fogColor; varying float vFogDepth; varying vec3 vFogDir; uniform float fogDensity;
-${SKY_GLSL}
-#endif`;
-C.fog_fragment = `#ifdef USE_FOG
-{ float f = 1.0 - exp(-fogDensity*fogDensity*vFogDepth*vFogDepth);
-  vec3 fd = normalize(vFogDir); fd.y = max(fd.y, 0.0) * 0.5;
-  gl_FragColor.rgb = mix(gl_FragColor.rgb, skyCol(fd), f * step(0.0, fogColor.r)); }
-#endif`;
 
 /* ---------- Rauschen ---------- */
 function hash(x, y) {
@@ -175,15 +140,15 @@ const glf = v => v.toFixed(5), waveCall = f => WAVES.map(w => `${f}(vec2(${glf(w
 
 /* ---------- Szene aufbauen ---------- */
 export function buildWorld(scene, renderer, detail = true) {
-  scene.environment = skyEnvironment(renderer, SKY_GLSL); // Himmel beleuchtet und spiegelt sich in allen PBR-Materialien
-  scene.fog = new THREE.FogExp2(0xffffff, 0.000165);
+  scene.environment = skyEnvironment(renderer, SKY_GLSL, skyLUT); // Himmel beleuchtet und spiegelt sich in allen PBR-Materialien
+  scene.fog = new THREE.FogExp2(0xffffff, 0.0001); // schaltet die Luftperspektive aus atmo.js in allen Materialien ein
   scene.add(new THREE.HemisphereLight(0xcbb4ff, 0x7a5468, 0.55));
-  const sun = new THREE.DirectionalLight(0xffb27a, 3.1); sun.position.copy(SUN); scene.add(sun);
+  const sun = new THREE.DirectionalLight(SUN_COLOR.clone().lerp(new THREE.Color(0xffdcae), .5), 3.1); sun.position.copy(SUN); scene.add(sun);
   const fill = new THREE.DirectionalLight(0x9a9cff, 0.75); fill.position.set(-0.75, 0.42, 0.5); scene.add(fill); // kühles Gegenlicht, damit Rinnen auch im Schatten sichtbar sind
 
   const time = { value: 0 };
   const sky = new THREE.Mesh(new THREE.SphereGeometry(100, 32, 16), new THREE.ShaderMaterial({
-    side: THREE.BackSide, depthWrite: false, depthTest: false, uniforms: { time },
+    side: THREE.BackSide, depthWrite: false, depthTest: false, uniforms: { time, skyLUT: { value: skyLUT } },
     vertexShader: `varying vec3 d; void main(){ d = position; vec4 p = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.0); gl_Position = p; }`,
     fragmentShader: `varying vec3 d; uniform float time; ${SKY_GLSL}
       float h2(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453); }
@@ -194,7 +159,8 @@ export function buildWorld(scene, renderer, detail = true) {
         if (n.y > 0.02) { vec2 q = n.xz / (n.y + 0.12); q = vec2(q.x*0.8 + q.y*0.2, q.y*3.2) + time*0.004;
           float w = n2(q)*0.55 + n2(q*2.3)*0.3 + n2(q*5.1)*0.15;
           float m = smoothstep(0.56, 0.80, w) * smoothstep(0.02, 0.16, n.y) * smoothstep(0.9, 0.4, n.y);
-          c = mix(c, mix(vec3(0.80,0.50,0.62), vec3(1.0,0.74,0.52), max(s,0.0)), m*0.55); }
+          c = mix(c, mix(c * 1.12 + vec3(0.05,0.02,0.03), vec3(1.0,0.78,0.56), max(s,0.0) * 0.8), m*0.6); }
+        c += (h2(gl_FragCoord.xy) - 0.5) / 255.0; // gegen sichtbare Farbstufen
         gl_FragColor = vec4(c, 1.0); }`,
   }));
   sky.frustumCulled = false; sky.renderOrder = -10; scene.add(sky);
@@ -229,8 +195,8 @@ export function buildWorld(scene, renderer, detail = true) {
         const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, up = ny / Math.hypot(nx, ny, nz);
         const h = (P[0][1] + P[1][1] + P[2][1]) / 3, r = hash(i * 2 + (t[1] & 1), j), n = noise(P[0][0] / 260, P[0][2] / 260);
         let rough = 0.88; // Fels
-        if (h < 0.5) { col.copy(cc.bed); rough = 0.3; }
-        else if (h < 9 + n * 8 && up > 0.75) { col.copy(cc.sand); const wet = 1 - sstep(1.5, 6.5, h); rough = 0.95 - wet * 0.68; col.multiplyScalar(1 - wet * 0.35); } // nasser Sand glänzt
+        if (h < 0.5) { col.copy(cc.bed); rough = 0.7; }
+        else if (h < 9 + n * 8 && up > 0.75) { col.copy(cc.sand); const wet = 1 - sstep(1.5, 6.5, h); rough = 0.95 - wet * 0.42; col.multiplyScalar(1 - wet * 0.35); } // nasser Sand glänzt
         else if (up > 0.80 && h < 330 + n * 160) { col.copy(cc.grass).lerp(cc.grass2, r * 0.7 + n * 0.3); rough = 1; }
         else if (h > 500 + n * 130 && up > 0.36) { col.copy(cc.snow); rough = 0.42; }
         else { const band = Math.floor((h + n * 60) / 46) % 3; col.copy(cc.rock).lerp(band === 1 ? cc.rock3 : cc.rock2, band ? 0.4 : 0); }
@@ -255,7 +221,7 @@ export function buildWorld(scene, renderer, detail = true) {
   for (let i = 0; i < dep.length; i++) dep[i] = Math.max(0, Math.min(255, (H[i] + 40) / 50 * 255));
   const depth = new THREE.DataTexture(dep, V, V, THREE.RedFormat); depth.minFilter = depth.magFilter = THREE.LinearFilter; depth.unpackAlignment = 1; depth.needsUpdate = true;
   const sea = new THREE.Mesh(seaDisc(), new THREE.ShaderMaterial({
-    uniforms: { time, depth: { value: depth }, grain: { value: grainShared() }, dens: { value: scene.fog.density } },
+    uniforms: { time, depth: { value: depth }, grain: { value: grainShared() }, skyLUT: { value: skyLUT } },
     vertexShader: `varying vec3 w; varying vec2 p0; varying float lift, calm; uniform float time; uniform sampler2D depth; vec3 q; vec2 P; float far, R;
       // Gerstner-Welle: Punkte kreisen, dadurch werden Kämme spitz und Täler flach
       void wave(vec2 d, float k, float a, float o){ float f = k * dot(d, P) - o * time, s = a * (1. - smoothstep(.25, .75, R * k * .3)); q.y += s * sin(f); q.xz += d * s * .85 * cos(f); }
@@ -266,7 +232,7 @@ export function buildWorld(scene, renderer, detail = true) {
         if (uv.x > 0. && uv.y > 0. && uv.x < 1. && uv.y < 1.) h = texture2D(depth, uv).r * 50. - 40.;
         calm = mix(.12, 1., smoothstep(-2., -26., h)); // am Ufer laufen die Wellen flach aus
         w = c + q * calm; lift = q.y * calm; gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.); }`,
-    fragmentShader: `precision highp float; varying vec3 w; varying vec2 p0; varying float lift, calm; uniform float time, dens; uniform sampler2D depth, grain; ${SKY_GLSL}
+    fragmentShader: `precision highp float; varying vec3 w; varying vec2 p0; varying float lift, calm; uniform float time; uniform sampler2D depth, grain; ${SKY_GLSL}
       vec2 slope; float fold, lost;
       void wave(vec2 d, float k, float a, float o){ float f = k * dot(d, p0) - o * time, keep = 1. - smoothstep(.8, 2.6, fwidth(f)), s = k * a * calm; slope += d * s * cos(f) * keep; fold += s * .85 * sin(f) * keep; lost += s * s * .5 * (1. - keep * keep); }
       void main(){
@@ -299,7 +265,7 @@ export function buildWorld(scene, renderer, detail = true) {
         float surf = smoothstep(.35, .8, sin(d * 1.05 + time * 1.25 + r3.z * 9. + bub * 2.) * .5 + .5) * smoothstep(-9., -1., d) * smoothstep(.30, .55, bub + smoothstep(-6., -1., d) * .3);
         float foam = max(max(crest * .85, surf), smoothstep(-2.2, -.6, d));
         c = mix(c, vec3(1.,.88,.80), foam * .68 * exp(-dist * .0003));
-        vec3 fd = -v; fd.y = 0.; c = mix(c, skyCol(fd), 1. - exp(-dens * dens * dist * dist));
+        c = air(c, -v, dist, cameraPosition.y);
         gl_FragColor = vec4(c, 1.); }`,
   }));
   sea.frustumCulled = false; scene.add(sea);
@@ -341,7 +307,7 @@ export function buildWorld(scene, renderer, detail = true) {
       puffs.push([x + Math.cos(dir) * o + (CR() - .5) * 90, y + (CR() - .3) * 36, z + Math.sin(dir) * o + (CR() - .5) * 90, rad]);
     }
   }
-  const cloud = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshLambertMaterial({ color: 0xffe3d6, emissive: 0x9a6a8c, emissiveIntensity: .95, flatShading: true }), puffs.length);
+  const cloud = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshLambertMaterial({ color: 0xffe3d6, emissive: 0x8f7196, emissiveIntensity: .8, flatShading: true }), puffs.length);
   puffs.forEach(([x, y, z, r], i) => { M.compose(P.set(x, y, z), Q.setFromAxisAngle(Y, i), S.set(r * 1.35, r * .62, r * 1.1)); cloud.setMatrixAt(i, M); });
   cloud.frustumCulled = false; scene.add(cloud);
 
