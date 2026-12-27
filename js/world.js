@@ -1,6 +1,6 @@
 // Karte: Himmel, Dunst, Inseln, Meer, Wolken, Bäume, Felsbögen + Höhenabfrage für Kollisionen
 import * as THREE from './three.js';
-import { skyEnvironment, terrainMaterial } from './pbr.js';
+import { skyEnvironment, terrainMaterial, grainShared } from './pbr.js';
 
 export const SIZE = 10000, N = 500, CELL = SIZE / N, EDGE = 4300, CEIL = 1700;
 export const SUN = new THREE.Vector3(0.34, 0.17, -0.92).normalize();
@@ -159,16 +159,19 @@ export function archDist(x, y, z) {
   return best;
 }
 
-/** Meeresscheibe mit feinen inneren Ringen; riesige Einzeldreiecke wären ungenau */
+/** Meeresscheibe: nah am Flugzeug fein, nach aussen immer gröber */
 function seaDisc() {
-  const radii = [60, 160, 400, 900, 2000, 4500, 10000, 24000], n = 40, p = [0, 0, 0], ix = [];
-  for (const r of radii) for (let i = 0; i < n; i++) p.push(Math.cos(i / n * 6.283185) * r, 0, Math.sin(i / n * 6.283185) * r);
-  for (let k = 0; k < radii.length; k++) for (let i = 0; i < n; i++) {
-    const a = 1 + k * n + i, b = 1 + k * n + (i + 1) % n;
-    if (!k) ix.push(0, b, a); else ix.push(a - n, b - n, a, a, b - n, b);
+  const n = 144, p = [0, 0, 0], ix = []; let K = 0;
+  for (let r = 7; r < 24000; r *= r < 1600 ? 1.052 : 1.35, K++) for (let i = 0; i < n; i++) { const a = (i + (K & 1) * .5) / n * 6.283185; p.push(Math.cos(a) * r, 0, Math.sin(a) * r); }
+  for (let k = 0; k < K; k++) for (let i = 0; i < n; i++) {
+    const a = 1 + k * n + i, b = 1 + k * n + (i + 1) % n, c = a - n, d = b - n;
+    if (!k) ix.push(0, b, a); else if (k & 1) ix.push(c, d, a, a, d, b); else ix.push(c, b, a, c, d, b);
   }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setIndex(ix); return g;
 }
+/* Wellen: Richtung x/z, Länge in m, Höhe in m. Lange Dünung läuft schneller als kurze Wellen, wie auf echtem Wasser. */
+const WAVES = [[.82, .57, 170, 1.45], [.45, .89, 92, .86], [.99, -.12, 51, .50], [.20, -.98, 29, .27], [-.60, .80, 16.5, .15]].map(([x, z, L, a]) => { const l = Math.hypot(x, z), k = 6.283185 / L; return { x: x / l, z: z / l, k, a, w: Math.sqrt(9.81 * k) }; });
+const glf = v => v.toFixed(5), waveCall = f => WAVES.map(w => `${f}(vec2(${glf(w.x)},${glf(w.z)}),${glf(w.k)},${glf(w.a)},${glf(w.w)});`).join('\n        ');
 
 /* ---------- Szene aufbauen ---------- */
 export function buildWorld(scene, renderer, detail = true) {
@@ -252,33 +255,52 @@ export function buildWorld(scene, renderer, detail = true) {
   for (let i = 0; i < dep.length; i++) dep[i] = Math.max(0, Math.min(255, (H[i] + 40) / 50 * 255));
   const depth = new THREE.DataTexture(dep, V, V, THREE.RedFormat); depth.minFilter = depth.magFilter = THREE.LinearFilter; depth.unpackAlignment = 1; depth.needsUpdate = true;
   const sea = new THREE.Mesh(seaDisc(), new THREE.ShaderMaterial({
-    uniforms: { time, depth: { value: depth }, dens: { value: scene.fog.density } },
-    vertexShader: `varying vec3 w; void main(){ w = (modelMatrix * vec4(position,1.)).xyz; gl_Position = projectionMatrix * viewMatrix * vec4(w,1.); }`,
-    fragmentShader: `precision highp float; varying vec3 w; uniform float time, dens; uniform sampler2D depth; ${SKY_GLSL}
-      float h2(vec2 p){ p = mod(p, 512.0); return fract(sin(dot(p, vec2(12.9898,78.233))) * 43758.5453); }
-      float n2(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h2(i),h2(i+vec2(1,0)),f.x), mix(h2(i+vec2(0,1)),h2(i+vec2(1,1)),f.x), f.y); }
-      float wave(vec2 p){ return n2(p*0.018 + time*0.10)*1.4 + n2(p*0.05 - time*0.22)*0.6 + n2(p*0.14 + vec2(time*0.5,0.))*0.22; }
+    uniforms: { time, depth: { value: depth }, grain: { value: grainShared() }, dens: { value: scene.fog.density } },
+    vertexShader: `varying vec3 w; varying vec2 p0; varying float lift, calm; uniform float time; uniform sampler2D depth; vec3 q; vec2 P; float far, R;
+      // Gerstner-Welle: Punkte kreisen, dadurch werden Kämme spitz und Täler flach
+      void wave(vec2 d, float k, float a, float o){ float f = k * dot(d, P) - o * time, s = a * (1. - smoothstep(.25, .75, R * k * .3)); q.y += s * sin(f); q.xz += d * s * .85 * cos(f); }
+      void main(){
+        vec3 c = (modelMatrix * vec4(position, 1.)).xyz; P = p0 = c.xz; q = vec3(0.); R = length(position.xz) * .052;
+        ${waveCall('wave')}
+        vec2 uv = (P + ${glf(SIZE / 2)}) / ${glf(SIZE)}; float h = -40.;
+        if (uv.x > 0. && uv.y > 0. && uv.x < 1. && uv.y < 1.) h = texture2D(depth, uv).r * 50. - 40.;
+        calm = mix(.12, 1., smoothstep(-2., -26., h)); // am Ufer laufen die Wellen flach aus
+        w = c + q * calm; lift = q.y * calm; gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.); }`,
+    fragmentShader: `precision highp float; varying vec3 w; varying vec2 p0; varying float lift, calm; uniform float time, dens; uniform sampler2D depth, grain; ${SKY_GLSL}
+      vec2 slope; float fold, lost;
+      void wave(vec2 d, float k, float a, float o){ float f = k * dot(d, p0) - o * time, keep = 1. - smoothstep(.8, 2.6, fwidth(f)), s = k * a * calm; slope += d * s * cos(f) * keep; fold += s * .85 * sin(f) * keep; lost += s * s * .5 * (1. - keep * keep); }
       void main(){
         vec3 v = cameraPosition - w; float dist = length(v); v /= dist;
-        float k = 1.0 / (1.0 + dist * 0.0011);
-        vec2 p = w.xz; float e = 3.0 + dist * 0.004; float a = wave(p);
-        vec3 n = normalize(vec3(-(wave(p+vec2(e,0.))-a)/e*3.6*k, 1.0, -(wave(p+vec2(0.,e))-a)/e*3.6*k));
-        vec3 r = reflect(-v, n); r.y = abs(r.y) + 0.02;
-        float fr = 0.05 + 0.80 * pow(1.0 - max(dot(v, n), 0.0), 4.0);
-        float hgt = 0.0; vec2 uv = (p + ${SIZE / 2}.0) / ${SIZE}.0;
+        slope = vec2(0.); fold = 0.; lost = 0.;
+        ${waveCall('wave')}
+        // feine Kräuselung aus zwei gegeneinander laufenden Rauschbildern
+        vec3 r1 = texture2D(grain, p0 / 61. + time * vec2(.013, .009)).xyz, r2 = texture2D(grain, p0.yx / 23. - time * vec2(.021, .016)).xyz, r3 = texture2D(grain, p0 / 340. - time * .003).xyz;
+        float patch_ = texture2D(grain, p0 / 2600. + .37).z * .6 + texture2D(grain, p0.yx / 1130.).z * .4, gust = clamp((patch_ - .28) * 2.6, .25, 1.35); slope *= gust; fold *= gust; // Böenfelder: mal glatter, mal rauer
+        float near = exp(-dist * .0011); slope += ((r1.xy - .5) * .34 + (r2.xy - .5) * .30) * near + (r3.xy - .5) * .16;
+        float rough = clamp(.13 + sqrt(lost) * 1.1 + (1. - near) * .13, .1, .42);
+        vec3 n = normalize(vec3(-slope.x, 1. - fold * .5, -slope.y));
+        float nv = max(dot(n, v), .02), fr = .02 + .98 * pow(1. - nv, 5.) * (1. - rough * .9); // Fresnel für Wasser
+        vec3 r = reflect(-v, n); r.y = abs(r.y) + rough * .35;
+        float hgt = 0.; vec2 uv = (p0 + ${glf(SIZE / 2)}) / ${glf(SIZE)};
         if (uv.x > 0. && uv.y > 0. && uv.x < 1. && uv.y < 1.) hgt = texture2D(depth, uv).r;
-        float d = hgt * 50.0 - 40.0;
-        vec3 base = mix(vec3(0.07,0.15,0.30), vec3(0.16,0.44,0.50), smoothstep(-34.0, -3.0, d));
-        base *= 0.92 + 0.16 * (a / 2.2);
+        float d = hgt * 50. - 40.;
+        vec3 base = mix(vec3(.045,.125,.27), vec3(.15,.44,.50), smoothstep(-34., -3., d));
+        base *= .93 + .055 * lift;
+        // Licht scheint durch die Wellenkämme
+        float back = pow(max(dot(-v, normalize(vec3(SUND.x, .02, SUND.z))), 0.), 3.) * max(lift + .4, 0.) * (1. - nv) ;
+        base += vec3(.12,.33,.31) * back * .45 * near + vec3(.02,.065,.07) * max(lift, 0.) * near;
         vec3 c = mix(base, skyCol(r), fr);
-        float s = max(dot(normalize(r), SUND), 0.0);
-        c += vec3(1.0,0.72,0.42) * (pow(s, 160.0) * 0.9 + pow(s, 14.0) * 0.12);
-        float foam = smoothstep(0.35, 0.75, sin(d * 1.1 + time * 1.3 + n2(p*0.05)*5.0) * 0.5 + 0.5) * smoothstep(-9.0, -1.0, d);
-        foam = max(foam, smoothstep(-2.2, -0.6, d));
-        c = mix(c, vec3(1.0,0.88,0.80), foam * 0.6 * exp(-dist * 0.0003));
-        vec3 fd = -v; fd.y = 0.0;
-        c = mix(c, skyCol(fd), 1.0 - exp(-dens*dens*dist*dist));
-        gl_FragColor = vec4(c, 1.0); }`,
+        // Sonnenglanz (GGX)
+        vec3 hv = normalize(v + SUND); float a2 = rough * rough; a2 *= a2; float nh = max(dot(n, hv), 0.), q = nh * nh * (a2 - 1.) + 1.;
+        float ggx = a2 / (3.1416 * q * q) / (4. * max(nv, .12)), F = .02 + .98 * pow(1. - max(dot(hv, v), 0.), 5.);
+        c += vec3(1.,.66,.36) * min(ggx * F * .55, 1.6);
+        // Schaum: Kämme, die sich überschlagen, und Brandung am Ufer
+        float bub = r2.z * .6 + r1.z * .4, crest = smoothstep(.115, .24, fold + (bub - .5) * .22) * smoothstep(.35, .62, bub) * near;
+        float surf = smoothstep(.35, .8, sin(d * 1.05 + time * 1.25 + r3.z * 9. + bub * 2.) * .5 + .5) * smoothstep(-9., -1., d) * smoothstep(.30, .55, bub + smoothstep(-6., -1., d) * .3);
+        float foam = max(max(crest * .85, surf), smoothstep(-2.2, -.6, d));
+        c = mix(c, vec3(1.,.88,.80), foam * .68 * exp(-dist * .0003));
+        vec3 fd = -v; fd.y = 0.; c = mix(c, skyCol(fd), 1. - exp(-dens * dens * dist * dist));
+        gl_FragColor = vec4(c, 1.); }`,
   }));
   sea.frustumCulled = false; scene.add(sea);
 

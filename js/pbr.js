@@ -15,6 +15,8 @@ export function skyEnvironment(renderer, skyGLSL) {
 }
 
 /** Kachelbares Rauschen: R,G = Gefälle (für Unebenheiten), B = Höhe (für Farbe und Rauheit) */
+let grainTex;
+export const grainShared = () => grainTex ||= grainTexture();
 function grainTexture() {
   const n = 256, h = new Float32Array(n * n), R = i => { let x = Math.imul(i ^ 0x5bd1e995, 0x27d4eb2d); x ^= x >>> 15; x = Math.imul(x, 0x85ebca6b); return ((x ^ x >>> 13) >>> 0) / 4294967296; };
   for (const [f, a] of [[8, .42], [16, .28], [32, .17], [64, .13]]) for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
@@ -30,7 +32,7 @@ function grainTexture() {
 export function terrainMaterial(detail) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: .9, metalness: 0, envMapIntensity: .75 });
   if (!detail) { m.onBeforeCompile = s => { s.fragmentShader = s.fragmentShader.replace('#include <roughnessmap_fragment>', ROUGH); }; m.customProgramCacheKey = () => 'land'; return m; }
-  const grain = { value: grainTexture() };
+  const grain = { value: grainShared() };
   m.onBeforeCompile = s => {
     s.uniforms.grain = grain;
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW;').replace('#include <project_vertex>', '#include <project_vertex>\nvW = (modelMatrix * vec4(transformed, 1.)).xyz;');
