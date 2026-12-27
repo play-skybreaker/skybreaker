@@ -1,6 +1,7 @@
 // Jet-Modell (eigenes Design), Nachbrennerflammen und Kondensstreifen
 import * as THREE from './three.js';
 import { Vortex, Vapor } from './vortex.js';
+import { Plume } from './plume.js';
 import { visualRoll } from './flight.js';
 import { plating, markJet } from './pbr.js';
 
@@ -97,13 +98,7 @@ export class JetModel {
     }
     this.paint = paint;
     // Flammen
-    this.flames = [];
-    const cone = new THREE.ConeGeometry(.5, 1, 8, 1, true).translate(0, .5, 0).rotateX(Math.PI / 2);
-    for (const [nx, ny, nz, ns] of shape.nozzles) for (const [c, w0, l] of [[0xff6a2a, 1, 1], [0xffe2b0, .55, .6]]) {
-      const w = w0 * ns;
-      const m = new THREE.Mesh(cone, new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: .8, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, side: THREE.DoubleSide }));
-      m.position.set(nx, ny, nz); this.body.add(m); this.flames.push({ m, w, l });
-    }
+    this.flames = shape.nozzles.map(n => new Plume(this.body, n));
     this.glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xff8a4a, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false })); this.glow.position.set(0, .05, 7.6); this.body.add(this.glow);
     this.trails = [new Vortex(scene, -1), new Vortex(scene, 1)]; this.vapor = new Vapor(this.body, shape.tip); this.way = 0; this.heat = 0; this.tip = shape.tip;
   }
@@ -116,8 +111,8 @@ export class JetModel {
     this.body.rotation.set(s.sy * .16, -s.sx * .14, visualRoll(s));
     this.heat += ((s.burning ? 1 : s.braking ? .12 : .3) - this.heat) * (1 - Math.exp(-7 * dt));
     const k = this.heat, fl = .88 + Math.sin(t * 71) * .07 + Math.sin(t * 113) * .05;
-    for (const { m, w, l } of this.flames) { m.scale.set((.55 + k * .7) * w * 1.35, (.55 + k * .7) * w * 1.35, (1 + k * k * 11) * l * fl); m.material.opacity = .35 + k * .5; }
-    this.glow.scale.setScalar((2 + k * k * 8) * fl); this.glow.material.opacity = .25 + k * .5;
+    for (const f of this.flames) f.update(k, s.pos.y, t);
+    this.glow.scale.setScalar((2 + k * k * 4) * fl); this.glow.material.opacity = .22 + k * .22;
     this.root.updateMatrixWorld(true);
     // Je härter und schneller die Kurve, desto mehr Auftrieb, desto stärker Wirbel und Nebel
     const fast = Math.min(1, Math.max(0, (s.speed - 70) / 130)), pull = Math.max(0, Math.hypot(s.sx * .9, s.sy) - .38) * 1.75 * (.35 + .65 * fast), on = this.root.visible ? 1 : 0;
