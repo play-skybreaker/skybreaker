@@ -1,6 +1,7 @@
 // Karte: Himmel, Dunst, Inseln, Meer, Wolken, Bäume, Felsbögen + Höhenabfrage für Kollisionen
 import * as THREE from './three.js';
 import { SUN, SUN_COLOR, SKY_GLSL, skyLUT } from './atmo.js';
+import { Clouds } from './clouds.js';
 import { skyEnvironment, terrainMaterial, grainShared } from './pbr.js';
 
 export const SIZE = 10000, N = 500, CELL = SIZE / N, EDGE = 4300, CEIL = 1700;
@@ -310,12 +311,16 @@ export function buildWorld(scene, renderer, detail = true) {
   const cloud = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshLambertMaterial({ color: 0xffe3d6, emissive: 0x8f7196, emissiveIntensity: .8, flatShading: true }), puffs.length);
   puffs.forEach(([x, y, z, r], i) => { M.compose(P.set(x, y, z), Q.setFromAxisAngle(Y, i), S.set(r * 1.35, r * .62, r * 1.1)); cloud.setMatrixAt(i, M); });
   cloud.frustumCulled = false; scene.add(cloud);
+  let vol = null; const canVol = Clouds.supported(renderer);
 
   return {
     setDetail(on) { for (const m of land) m.material = on ? fine : plain; }, // feine Körnung an/aus
+    /** Volumenwolken an/aus; ohne sie erscheinen die einfachen Wolken */
+    setClouds(on) { if (on && canVol && !vol) vol = new Clouds(scene, H, V, SIZE); if (vol) vol.on = on && canVol; cloud.visible = !vol?.on; },
+    prepare(cam) { vol?.prepare(renderer, cam, time.value); },
     update(t, cam) { time.value = t; sea.position.set(cam.x, 0, cam.z); },
     /** 0..1: wie tief ein Punkt in einer Wolke steckt */
-    inCloud(p) { let m = 0; for (const [x, y, z, r] of puffs) { const a = (p.x - x) / (r * 1.3), b = (p.y - y) / (r * .62), c = (p.z - z) / (r * 1.1), d = a * a + b * b + c * c; if (d < 1.3) m = Math.max(m, 1.3 - d); } return Math.min(1, m); },
+    inCloud(p) { if (vol?.on) return 0; let m = 0; for (const [x, y, z, r] of puffs) { const a = (p.x - x) / (r * 1.3), b = (p.y - y) / (r * .62), c = (p.z - z) / (r * 1.1), d = a * a + b * b + c * c; if (d < 1.3) m = Math.max(m, 1.3 - d); } return Math.min(1, m); },
   };
 }
 
