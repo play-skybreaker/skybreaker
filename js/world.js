@@ -3,7 +3,8 @@ import * as THREE from './three.js';
 import { SUN, SUN_COLOR, SKY_GLSL, skyLUT } from './atmo.js';
 import { Clouds } from './clouds.js';
 import { erode } from './erosion.js';
-import { skyEnvironment, terrainMaterial, grainShared } from './pbr.js';
+import { skyEnvironment, grainShared } from './pbr.js';
+import { splatMaps, splatMaterial, LIGHT } from './splat.js';
 
 export const SIZE = 10000, N = 500, CELL = SIZE / N, EDGE = 4300, CEIL = 1700;
 
@@ -182,12 +183,10 @@ export function buildWorld(scene, renderer, detail = true) {
     }
     sh[j * V + i] = sstep(-6, 22, block);
   }
-  const fine = terrainMaterial(true), plain = terrainMaterial(false), mat = detail ? fine : plain, land = [];
+  const maps = splatMaps(V, CELL, SIZE, H, RAIN, CUT, noise), fine = splatMaterial(true, maps, V, CELL, SIZE), plain = splatMaterial(false, maps, V, CELL, SIZE), mat = detail ? fine : plain, land = [];
   const col = new THREE.Color(), cc = {};
-  const pal = { sand: 0xf0c58c, grass: 0x7f8f45, grass2: 0x9a9a4a, rock: 0xb0645a, rock2: 0x8d4d58, rock3: 0xcf8264, snow: 0xffe6da, bed: 0x3c6f78, silt: 0xc9a06a, brook: 0x3f6f86 };
-  for (const k in pal) cc[k] = new THREE.Color(pal[k]);
   const shade = new THREE.Color(0xa294c8);
-  const CH = 50;
+  const CH = 50, L = 255 / LIGHT;
   for (let cj = 0; cj < N; cj += CH) for (let ci = 0; ci < N; ci += CH) {
     const pos = [], cols = [];
     for (let j = cj; j < cj + CH; j++) for (let i = ci; i < ci + CH; i++) {
@@ -198,24 +197,11 @@ export function buildWorld(scene, renderer, detail = true) {
         const P = t.map(c => [(i + (c & 1)) * CELL - SIZE / 2, H[q[c]], (j + (c >> 1)) * CELL - SIZE / 2]);
         const ux = P[1][0] - P[0][0], uy = P[1][1] - P[0][1], uz = P[1][2] - P[0][2], vx = P[2][0] - P[0][0], vy = P[2][1] - P[0][1], vz = P[2][2] - P[0][2];
         const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, up = ny / Math.hypot(nx, ny, nz);
-        const h = (P[0][1] + P[1][1] + P[2][1]) / 3, r = hash(i * 2 + (t[1] & 1), j), n = noise(P[0][0] / 260, P[0][2] / 260);
-        let rough = 0.88; // Fels
-        if (h < 0.5) { col.copy(cc.bed); rough = 0.7; }
-        else if (h < 9 + n * 8 && up > 0.75) { col.copy(cc.sand); const wet = 1 - sstep(1.5, 6.5, h); rough = 0.95 - wet * 0.42; col.multiplyScalar(1 - wet * 0.35); } // nasser Sand glänzt
-        else if (up > 0.80 && h < 330 + n * 160) { col.copy(cc.grass).lerp(cc.grass2, r * 0.7 + n * 0.3); rough = 1; }
-        else if (h > 500 + n * 130 && up > 0.36) { col.copy(cc.snow); rough = 0.42; }
-        else { const band = Math.floor((h + n * 60) / 46) % 3; col.copy(cc.rock).lerp(band === 1 ? cc.rock3 : cc.rock2, band ? 0.4 : 0); }
-        const cut = (CUT[q[t[0]]] + CUT[q[t[1]]] + CUT[q[t[2]]]) / 3; // Rinnen dunkel und bewachsen, Grate hell und kahl
-        if (h > 14) { if (cut < -0.12 && up > 0.6 && h < 420) col.lerp(cc.grass, Math.min(0.75, -cut * 1.6)); else if (cut > 0.1 && up < 0.86) col.lerp(cc.rock3, Math.min(0.75, cut * 1.3)); col.multiplyScalar(1 + Math.max(-0.42, Math.min(0.34, cut * 0.6))); }
-        col.multiplyScalar(0.9 + r * 0.2);
-        const wet = (RAIN.flow[q[t[0]]] + RAIN.flow[q[t[1]]] + RAIN.flow[q[t[2]]]) / 3, silt = (RAIN.laid[q[t[0]]] + RAIN.laid[q[t[1]]] + RAIN.laid[q[t[2]]]) * 133; // Wassermenge, Ablagerung in m
-        if (h > 14 && rough !== 0.42) {
-          if (silt > 12 && up > 0.8) col.lerp(cc.silt, Math.min(0.32, silt * 0.004)); // Schwemmfächer am Hangfuss
-          const brook = sstep(110, 260, wet) * sstep(2, -12, (RAIN.cut[q[t[0]]] + RAIN.cut[q[t[1]]] + RAIN.cut[q[t[2]]]) / 3); if (brook > 0) { col.lerp(cc.brook, brook * 0.8); rough = rough + (0.34 - rough) * brook; } // Bachläufe glänzen
-        }
+        const h = (P[0][1] + P[1][1] + P[2][1]) / 3, r = hash(i * 2 + (t[1] & 1), j), cut = (CUT[q[t[0]]] + CUT[q[t[1]]] + CUT[q[t[2]]]) / 3;
+        col.setScalar((0.9 + r * 0.2) * (h > 14 ? 1 + Math.max(-0.42, Math.min(0.34, cut * 0.6)) : 1)); // nur Licht: Rinnen dunkel, Grate hell; die Farbe kommt aus splat.js
         const s = (sh[q[t[0]]] + sh[q[t[1]]] + sh[q[t[2]]]) / 3;
         if (s > 0) { cc.t ||= new THREE.Color(); cc.t.copy(col).multiply(shade); col.lerp(cc.t, s * 0.75); }
-        for (const p of P) { pos.push(p[0], p[1], p[2]); cols.push(Math.min(255, col.r * 255), Math.min(255, col.g * 255), Math.min(255, col.b * 255), rough * 255); }
+        for (const p of P) { pos.push(p[0], p[1], p[2]); cols.push(Math.min(255, col.r * L), Math.min(255, col.g * L), Math.min(255, col.b * L), 255); }
       }
     }
     if (!pos.length) continue;
@@ -284,11 +270,11 @@ export function buildWorld(scene, renderer, detail = true) {
   for (const a of ARCHES) {
     const g = new THREE.TorusGeometry(a.r, a.tube, 6, 13, Math.PI).toNonIndexed(), p = g.attributes.position;
     for (let i = 0; i < p.count; i++) { const x = Math.round(p.getX(i)), y = Math.round(p.getY(i)), z = Math.round(p.getZ(i)); p.setXYZ(i, x + (hash(x + 500, y * 3 + z) - .5) * 9, y + (hash(y + 90, x * 5 + z) - .3) * 9, z + (hash(z + 70, x * 7 + y) - .5) * 9); }
-    const c = []; for (let i = 0; i < p.count; i += 3) { col.copy(Math.floor((p.getY(i) + 200) / 26) % 2 ? cc.rock : cc.rock3).multiplyScalar(.85); for (let q = 0; q < 3; q++) c.push(col.r, col.g, col.b); }
+    const c = []; for (let i = 0; i < p.count; i += 3) { col.setScalar((1.15 + hash(i, 7) * .3) / LIGHT); for (let q = 0; q < 3; q++) c.push(col.r, col.g, col.b); }
     g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3));
     const m = new THREE.Mesh(g, mat); m.position.set(a.x, a.y - 10, a.z); m.rotation.y = Math.atan2(a.tx, a.tz); scene.add(m); land.push(m);
     const legs = new THREE.CylinderGeometry(a.tube, a.tube * 1.25, 40, 6); // Füsse reichen unter Wasser
-    legs.setAttribute('color', new THREE.Float32BufferAttribute(new Array(legs.attributes.position.count).fill([cc.rock2.r, cc.rock2.g, cc.rock2.b]).flat(), 3));
+    legs.setAttribute('color', new THREE.Float32BufferAttribute(new Array(legs.attributes.position.count).fill([1.2 / LIGHT, 1.2 / LIGHT, 1.2 / LIGHT]).flat(), 3));
     for (const s of [-1, 1]) { const l = new THREE.Mesh(legs, mat); l.position.set(a.x + s * a.r * a.tz, a.y - 28, a.z - s * a.r * a.tx); scene.add(l); land.push(l); }
   }
 

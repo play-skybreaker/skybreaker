@@ -28,34 +28,6 @@ function grainTexture() {
   const t = new THREE.DataTexture(d, n, n); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true; return t;
 }
 
-/** Gelände: Rauheit steckt im Alphakanal der Eckfarbe, dazu Körnung von drei Seiten (keine UV nötig) */
-export function terrainMaterial(detail) {
-  const m = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: .9, metalness: 0, envMapIntensity: .75 });
-  if (!detail) { m.onBeforeCompile = s => { s.fragmentShader = s.fragmentShader.replace('#include <roughnessmap_fragment>', ROUGH); }; m.customProgramCacheKey = () => 'land'; return m; }
-  const grain = { value: grainShared() };
-  m.onBeforeCompile = s => {
-    s.uniforms.grain = grain;
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW;').replace('#include <project_vertex>', '#include <project_vertex>\nvW = (modelMatrix * vec4(transformed, 1.)).xyz;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vW; uniform sampler2D grain; float gH = 0.5, gF = 0.0; vec3 gN = vec3(0.0);')
-      .replace('#include <color_fragment>', `#include <color_fragment>
-        { vec3 fn = normalize(cross(dFdx(vW), dFdy(vW))); vec3 w = abs(fn); w = w * w * w; w /= w.x + w.y + w.z;
-          gF = exp(-vViewPosition.z * 0.0016);
-          vec3 a = texture2D(grain, vW.zy / 46.0).xyz, b = texture2D(grain, vW.xz / 46.0).xyz, c = texture2D(grain, vW.xy / 46.0).xyz;
-          vec3 b2 = texture2D(grain, vW.xz / 11.0 + vW.y / 23.0).xyz;
-          gH = mix(a.z * w.x + b.z * w.y + c.z * w.z, b2.z, 0.35);
-          a.xy -= .5; b.xy -= .5; c.xy -= .5; b2.xy -= .5;
-          gN = vec3(0., a.y, a.x) * w.x + vec3(b.x, 0., b.y) * w.y + vec3(c.x, c.y, 0.) * w.z + vec3(b2.x, 0., b2.y) * 0.4;
-          diffuseColor.rgb *= mix(1.0, 0.62 + gH * 0.76, 0.35 + 0.65 * gF); }`)
-      .replace('#include <roughnessmap_fragment>', ROUGH + '\nroughnessFactor = clamp(roughnessFactor + (gH - 0.5) * 0.45, 0.08, 1.0);')
-      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize(normal - (viewMatrix * vec4(gN, 0.)).xyz * 1.5 * gF);');
-  };
-  m.customProgramCacheKey = () => 'land-fein'; return m;
-}
-const ROUGH = `float roughnessFactor = roughness;
-#ifdef USE_COLOR_ALPHA
-roughnessFactor = vColor.a;
-#endif`;
-
 /** 0 = Jets im Alphakanal markieren, damit die Nachbearbeitung sie scharf lässt; 1 = normal */
 export const jetMask = { value: 1 };
 export function markJet(m) {
