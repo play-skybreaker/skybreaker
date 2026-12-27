@@ -18,7 +18,7 @@ body{background:#c96a5c;color:var(--cream);font:500 16px/1.4 "Barlow Semi Conden
 <canvas id="view"></canvas><div id="cloud"></div><div id="hurt"></div><canvas id="over"></canvas>
 
 <style>
-#hud{position:fixed;inset:0;pointer-events:none;font-weight:600;text-shadow:0 1px 3px #2a1238cc}
+#hud{position:fixed;inset:0;pointer-events:none;font-weight:600;text-shadow:0 1px 3px #2a1238,0 0 9px #2a1238b0}
 #nose,#aim{position:absolute;left:0;top:0}
 #nose::before{content:"";position:absolute;left:-13px;top:-13px;width:26px;height:26px;border:2px solid var(--cream);border-radius:50%;opacity:.75}
 #aim::before{content:"";position:absolute;left:-3px;top:-3px;width:6px;height:6px;border-radius:50%;background:var(--coral)}
@@ -112,6 +112,7 @@ claude-share{--claude-color:#ffe9cf;--claude-height:44px;margin-left:-10px}
       </div>
       <div class="pilot"><label>Name<input type="text" id="name" maxlength="12" autocomplete="off" spellcheck="false"></label><div id="colors" role="radiogroup" aria-label="Farbe"></div><input type="color" id="anyColor" aria-label="Eigene Farbe wählen"></div>
       <fieldset><legend>Spielen</legend><div class="seg"><label><input type="radio" name="play" value="solo">Solo</label><label><input type="radio" name="play" value="online">Online</label></div></fieldset>
+      <fieldset><legend>Tageszeit</legend><div class="seg"><label><input type="radio" name="time" value="morgen">Morgen</label><label><input type="radio" name="time" value="mittag">Mittag</label><label><input type="radio" name="time" value="abend">Abend</label></div></fieldset>
     </div>
     <div id="solo">
       <fieldset><legend>Gegner</legend><div class="seg"><label><input type="radio" name="diff" value="leicht">Leicht</label><label><input type="radio" name="diff" value="mittel">Mittel</label><label><input type="radio" name="diff" value="schwer">Schwer</label></div></fieldset>
