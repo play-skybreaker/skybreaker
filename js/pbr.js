@@ -56,6 +56,13 @@ const ROUGH = `float roughnessFactor = roughness;
 roughnessFactor = vColor.a;
 #endif`;
 
+/** 0 = Jets im Alphakanal markieren, damit die Nachbearbeitung sie scharf lässt; 1 = normal */
+export const jetMask = { value: 1 };
+export function markJet(m) {
+  const old = m.onBeforeCompile, key = m.customProgramCacheKey;
+  m.onBeforeCompile = (s, r) => { old.call(m, s, r); s.uniforms.jetMask = jetMask; s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float jetMask;').replace('#include <opaque_fragment>', '#include <opaque_fragment>\ngl_FragColor.a = jetMask;'); };
+  m.customProgramCacheKey = () => 'jet' + key.call(m); return m;
+}
 /** Jet-Oberfläche mit Blechstössen und leichter Abnutzung, in Modellkoordinaten berechnet */
 export function plating(opts, seam = 1) {
   const m = new (opts.clearcoat ? THREE.MeshPhysicalMaterial : THREE.MeshStandardMaterial)({ flatShading: true, side: THREE.DoubleSide, ...opts });
@@ -70,5 +77,5 @@ export function plating(opts, seam = 1) {
           diffuseColor.rgb *= (1. - pSeam * ${(0.5 * seam).toFixed(2)}) * (1. + pTone * ${(0.14 * seam).toFixed(3)}); }`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\nroughnessFactor = clamp(roughnessFactor + pTone * .22 + pSeam * .3 + smoothstep(4., 8., vO.z) * .12, .05, 1.);`);
   };
-  m.customProgramCacheKey = () => 'blech' + seam + !!opts.clearcoat; return m;
+  m.customProgramCacheKey = () => 'blech' + seam + !!opts.clearcoat; return markJet(m);
 }

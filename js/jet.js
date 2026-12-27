@@ -1,7 +1,7 @@
 // Jet-Modell (eigenes Design), Nachbrennerflammen und Kondensstreifen
 import * as THREE from './three.js';
 import { visualRoll } from './flight.js';
-import { plating } from './pbr.js';
+import { plating, markJet } from './pbr.js';
 
 /** Rumpf aus Querschnitten [z, Breite, Höhe, Mitte-y]; sechs Ecken ergeben den kantigen Look */
 function loft(sec) {
@@ -87,7 +87,7 @@ export class JetModel {
     this.scene = scene; this.root = new THREE.Group(); this.body = new THREE.Group(); this.root.add(this.body); scene.add(this.root);
     const hull = plating({ color: 0xd9d6de, metalness: .62, roughness: .42 }), dark = plating({ color: 0x3f3a4c, metalness: .9, roughness: .48 }, .5), // blankes und dunkles Metall
       paint = plating({ color, metalness: .15, roughness: .42, clearcoat: 1, clearcoatRoughness: .12 }, .7), // Lack mit Klarlack
-      glass = new THREE.MeshStandardMaterial({ color: 0xc79ab0, metalness: 1, roughness: .12, envMapIntensity: 1.3, flatShading: true }); // verspiegelte Kanzel
+      glass = markJet(new THREE.MeshStandardMaterial({ color: 0xc79ab0, metalness: 1, roughness: .12, envMapIntensity: 1.3, flatShading: true })); // verspiegelte Kanzel
     const parts = new Map(), add = (g, m, x = 0, y = 0, z = 0) => { const o = new THREE.Object3D(); o.position.set(x, y, z); if (!parts.has(m)) parts.set(m, []); parts.get(m).push([g.index ? g.toNonIndexed() : g, o]); return o; };
     const shape = (SHAPES[type] || SHAPES.sturm)({ add, hull, dark, paint, glass });
     for (const [m, list] of parts) { // alle Teile eines Materials zu einem Netz verbinden
