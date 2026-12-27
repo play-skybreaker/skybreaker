@@ -4,6 +4,7 @@ import { SUN, SUN_COLOR, SKY_GLSL, AIR_U, setTime } from './atmo.js';
 import { Clouds } from './clouds.js';
 import { erode } from './erosion.js';
 import { skyEnvironment, grainShared } from './pbr.js';
+import { Probe, LAYER } from './probe.js';
 import { splatMaps, splatMaterial, shadeU, LIGHT } from './splat.js';
 
 export const SIZE = 10000, N = 500, CELL = SIZE / N, EDGE = 4300, CEIL = 1700;
@@ -149,7 +150,7 @@ export function buildWorld(scene, renderer, detail = true) {
   scene.fog = new THREE.FogExp2(0xffffff, 0.0001); // schaltet die Luftperspektive aus atmo.js in allen Materialien ein
   const hemi = new THREE.HemisphereLight(), sun = new THREE.DirectionalLight(), fill = new THREE.DirectionalLight(); fill.position.set(-0.75, 0.42, 0.5); scene.add(hemi, sun, fill); // fill: kühles Gegenlicht, damit Rinnen auch im Schatten sichtbar sind
 
-  const time = { value: 0 };
+  const time = { value: 0 }, probe = new Probe(renderer, scene); let skyEnv = null; for (const l of [hemi, sun, fill]) l.layers.enable(LAYER);
   const sky = new THREE.Mesh(new THREE.SphereGeometry(100, 32, 16), new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, depthTest: false, uniforms: { time, ...AIR_U },
     vertexShader: `varying vec3 d; void main(){ d = position; vec4 p = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.0); gl_Position = p; }`,
@@ -166,7 +167,7 @@ export function buildWorld(scene, renderer, detail = true) {
         c += (h2(gl_FragCoord.xy) - 0.5) / 255.0; // gegen sichtbare Farbstufen
         gl_FragColor = vec4(c, 1.0); }`,
   }));
-  sky.frustumCulled = false; sky.renderOrder = -10; scene.add(sky);
+  sky.frustumCulled = false; sky.renderOrder = -10; scene.add(sky); sky.layers.enable(LAYER);
 
   const maps = splatMaps(V, CELL, SIZE, H, RAIN, CUT, noise), fine = splatMaterial(true, maps, V, CELL, SIZE), plain = splatMaterial(false, maps, V, CELL, SIZE), mat = detail ? fine : plain, land = [];
   const col = new THREE.Color();
@@ -204,6 +205,8 @@ export function buildWorld(scene, renderer, detail = true) {
     }
     maps[1].needsUpdate = true;
   }
+
+  for (const m of land) m.layers.enable(LAYER);
 
   /* Meer */
   const dep = new Uint8Array(V * V);
@@ -257,7 +260,7 @@ export function buildWorld(scene, renderer, detail = true) {
         c = air(c, -v, dist, cameraPosition.y);
         gl_FragColor = vec4(c, 1.); }`,
   }));
-  sea.frustumCulled = false; scene.add(sea);
+  sea.frustumCulled = false; scene.add(sea); sea.layers.enable(LAYER);
 
   /* Felsbögen */
   for (const a of ARCHES) {
@@ -265,10 +268,10 @@ export function buildWorld(scene, renderer, detail = true) {
     for (let i = 0; i < p.count; i++) { const x = Math.round(p.getX(i)), y = Math.round(p.getY(i)), z = Math.round(p.getZ(i)); p.setXYZ(i, x + (hash(x + 500, y * 3 + z) - .5) * 9, y + (hash(y + 90, x * 5 + z) - .3) * 9, z + (hash(z + 70, x * 7 + y) - .5) * 9); }
     const c = []; for (let i = 0; i < p.count; i += 3) { col.setScalar((1.15 + hash(i, 7) * .3) / LIGHT); for (let q = 0; q < 3; q++) c.push(col.r, col.g, col.b); }
     g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3));
-    const m = new THREE.Mesh(g, mat); m.position.set(a.x, a.y - 10, a.z); m.rotation.y = Math.atan2(a.tx, a.tz); scene.add(m); land.push(m);
+    const m = new THREE.Mesh(g, mat); m.position.set(a.x, a.y - 10, a.z); m.rotation.y = Math.atan2(a.tx, a.tz); scene.add(m); land.push(m); m.layers.enable(LAYER);
     const legs = new THREE.CylinderGeometry(a.tube, a.tube * 1.25, 40, 6); // Füsse reichen unter Wasser
     legs.setAttribute('color', new THREE.Float32BufferAttribute(new Array(legs.attributes.position.count).fill([1.2 / LIGHT, 1.2 / LIGHT, 1.2 / LIGHT]).flat(), 3));
-    for (const s of [-1, 1]) { const l = new THREE.Mesh(legs, mat); l.position.set(a.x + s * a.r * a.tz, a.y - 28, a.z - s * a.r * a.tx); scene.add(l); land.push(l); }
+    for (const s of [-1, 1]) { const l = new THREE.Mesh(legs, mat); l.position.set(a.x + s * a.r * a.tz, a.y - 28, a.z - s * a.r * a.tx); scene.add(l); land.push(l); l.layers.enable(LAYER); }
   }
 
   /* Bäume */
@@ -285,7 +288,7 @@ export function buildWorld(scene, renderer, detail = true) {
     const s = 0.7 + R() * 0.9; M.compose(P.set(x, h - 1, z), Q.setFromAxisAngle(Y, R() * 6), S.set(s, s * (0.9 + R() * .5), s)); tree.setMatrixAt(i, M);
     tree.setColorAt(i, col.set(R() < .12 ? 0xc9703f : 0x4f6b3e).multiplyScalar(.75 + R() * .5));
   });
-  tree.frustumCulled = false; scene.add(tree);
+  tree.frustumCulled = false; scene.add(tree); tree.layers.enable(LAYER);
 
   /* Wolken */
   const puffs = [], CR = rng(21);
@@ -298,7 +301,7 @@ export function buildWorld(scene, renderer, detail = true) {
   }
   const cloud = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshLambertMaterial({ color: 0xffe3d6, emissive: 0x8f7196, emissiveIntensity: .8, flatShading: true }), puffs.length);
   puffs.forEach(([x, y, z, r], i) => { M.compose(P.set(x, y, z), Q.setFromAxisAngle(Y, i), S.set(r * 1.35, r * .62, r * 1.1)); cloud.setMatrixAt(i, M); });
-  cloud.frustumCulled = false; scene.add(cloud);
+  cloud.frustumCulled = false; scene.add(cloud); cloud.layers.enable(LAYER); // in Spiegelungen immer die einfachen Wolken, die Volumenwolken wären zu teuer
   let vol = null; const canVol = Clouds.supported(renderer);
 
   return {
@@ -306,12 +309,14 @@ export function buildWorld(scene, renderer, detail = true) {
     setTime(name) {
       const T = setTime(name); sun.color.copy(SUN_COLOR); sun.intensity = T.light; sun.position.copy(SUN); hemi.color.set(T.hemi[0]); hemi.groundColor.set(T.hemi[1]); hemi.intensity = T.hemi[2]; fill.color.set(T.fill[0]); fill.intensity = T.fill[1];
       shadeU.value.set(T.shade); cloud.material.color.set(T.puff[0]); cloud.material.emissive.set(T.puff[1]); castShadows();
-      scene.environment?.dispose(); scene.environment = skyEnvironment(renderer, SKY_GLSL, AIR_U); // Himmel beleuchtet und spiegelt sich in allen PBR-Materialien
+      skyEnv?.dispose(); skyEnv = skyEnvironment(renderer, SKY_GLSL, AIR_U); for (const m of [fine, plain, tree.material]) m.envMap = skyEnv.texture; // Landschaft: Himmelslicht, abgedunkelt nach freier Sicht zum Himmel (splat.js)
     },
     setDetail(on) { for (const m of land) m.material = on ? fine : plain; }, // feine Körnung an/aus
     /** Volumenwolken an/aus; ohne sie erscheinen die einfachen Wolken */
-    setClouds(on) { if (on && canVol && !vol) vol = new Clouds(scene, H, V, SIZE); if (vol) vol.on = on && canVol; cloud.visible = !vol?.on; },
-    prepare(cam) { vol?.prepare(renderer, cam, time.value); },
+    setClouds(on) { if (on && canVol && !vol) vol = new Clouds(scene, H, V, SIZE); if (vol) vol.on = on && canVol; if (vol?.on) cloud.layers.disable(0); else cloud.layers.enable(0); },
+    /** Spiegelung der echten Umgebung an/aus */
+    setProbe(on) { probe.on = on; },
+    prepare(cam, jet) { probe.update(jet, skyEnv.texture); vol?.prepare(renderer, cam, time.value); },
     update(t, cam) { time.value = t; sea.position.set(cam.x, 0, cam.z); },
     /** 0..1: wie tief ein Punkt in einer Wolke steckt */
     inCloud(p) { if (vol?.on) return 0; let m = 0; for (const [x, y, z, r] of puffs) { const a = (p.x - x) / (r * 1.3), b = (p.y - y) / (r * .62), c = (p.z - z) / (r * 1.1), d = a * a + b * b + c * c; if (d < 1.3) m = Math.max(m, 1.3 - d); } return Math.min(1, m); },

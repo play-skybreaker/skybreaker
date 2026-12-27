@@ -11,7 +11,7 @@ export function skyEnvironment(renderer, skyGLSL, uniforms) {
         c = mix(low, c, smoothstep(-0.04, 0.03, n.y));
         c += glow.rgb * vec3(1., .89, .75) * (smoothstep(0.985, 0.999, dot(n, SUND)) * 4.5 + pow(max(dot(n, SUND), 0.), 24.) * 0.8);
         gl_FragColor = vec4(c, 1.); }` }));
-  s.add(m); const g = new THREE.PMREMGenerator(renderer), t = g.fromScene(s, 0, 0.1, 50).texture; g.dispose(); m.geometry.dispose(); m.material.dispose(); return t;
+  s.add(m); const g = new THREE.PMREMGenerator(renderer), t = g.fromScene(s, 0, 0.1, 50); g.dispose(); m.geometry.dispose(); m.material.dispose(); return t;
 }
 
 /** Kachelbares Rauschen: R,G = Gefälle (für Unebenheiten), B = Höhe (für Farbe und Rauheit) */

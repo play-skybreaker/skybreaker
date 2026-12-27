@@ -6,10 +6,10 @@ import * as THREE from './three.js';
    Steht die Sonne hoch, ist der Weg durch die Luft kurz und das gestreute Blau überwiegt. Steht sie tief, ist das Blau unterwegs verloren gegangen und Rot bleibt übrig. */
 const ray = [5.8e-6, 13.5e-6, 33.1e-6]; // Rayleigh pro Meter für Rot, Grün, Blau (~ 1 / Wellenlänge^4)
 export const TIMES = {
-  morgen: { dir: [-.62, .36, -.75], thick: 1.9, mie: 7e-6, g: .74, ozone: [2.2e-6, 4e-6, .3e-6], sun: [1, .96, .9], power: 19, sat: 1.22, cloud: 1.55, glow: [1, .80, .55], haze: .85, warm: [0xffe2b8, .4], light: 3.2, hemi: [0xb9d0ff, 0x80705f, .55], fill: [0xa9c0ff, .6], shade: 0x9aa6d6, puff: [0xfff0e2, 0x8f9cba] },
-  mittag: { dir: [.42, 1.02, -.62], thick: 1.15, mie: 2.6e-6, g: .76, ozone: [.65e-6, 1.88e-6, .085e-6], sun: [1, .98, .95], power: 15, sat: 1.3, cloud: 2.1, glow: [1, .95, .86], haze: .6, warm: [0xfff4e2, .5], light: 3.3, hemi: [0xb4d4ff, 0x857a62, .5], fill: [0xb4ccff, .4], shade: 0x8fa3d2, puff: [0xffffff, 0x9fb2cc] },
+  morgen: { dir: [-.62, .36, -.75], thick: 1.9, mie: 7e-6, g: .74, ozone: [2.2e-6, 4e-6, .3e-6], sun: [1, .96, .9], power: 19, sat: 1.22, cloud: 1.55, glow: [1, .80, .55], haze: .85, warm: [0xffe2b8, .4], light: 3.2, hemi: [0xb9d0ff, 0x80705f, .3], fill: [0xa9c0ff, .6], shade: 0x9aa6d6, puff: [0xfff0e2, 0x8f9cba] },
+  mittag: { dir: [.42, 1.02, -.62], thick: 1.15, mie: 2.6e-6, g: .76, ozone: [.65e-6, 1.88e-6, .085e-6], sun: [1, .98, .95], power: 15, sat: 1.3, cloud: 2.1, glow: [1, .95, .86], haze: .6, warm: [0xfff4e2, .5], light: 3.3, hemi: [0xb4d4ff, 0x857a62, .3], fill: [0xb4ccff, .4], shade: 0x8fa3d2, puff: [0xffffff, 0x9fb2cc] },
   // Abend: dichtere Luft und mehr Ozon als auf der Erde, für kräftiges Abendrot und Violett
-  abend: { dir: [.34, .17, -.92], thick: 3.6, mie: 9e-6, g: .78, ozone: [5.6e-6, 9.1e-6, .42e-6], sun: [1, .94, .86], power: 21, sat: 1.32, cloud: 1, glow: [1, .62, .30], haze: 1, warm: [0xffdcae, .5], light: 3.1, hemi: [0xcbb4ff, 0x7a5468, .55], fill: [0x9a9cff, .75], shade: 0xa294c8, puff: [0xffe3d6, 0x8f7196] },
+  abend: { dir: [.34, .17, -.92], thick: 3.6, mie: 9e-6, g: .78, ozone: [5.6e-6, 9.1e-6, .42e-6], sun: [1, .94, .86], power: 21, sat: 1.32, cloud: 1, glow: [1, .62, .30], haze: 1, warm: [0xffdcae, .5], light: 3.1, hemi: [0xcbb4ff, 0x7a5468, .3], fill: [0x9a9cff, .75], shade: 0xa294c8, puff: [0xffe3d6, 0x8f7196] },
 };
 const AIR = { ray, hr: 8000, mieAbs: 1.1, hm: 1300 }; // Skalenhöhen: Luft reicht hoch, Dunst liegt tief
 export const SUN = new THREE.Vector3(), SUN_COLOR = new THREE.Color();
