@@ -2,6 +2,7 @@
 import * as THREE from './three.js';
 import { SUN, SUN_COLOR, SKY_GLSL, skyLUT } from './atmo.js';
 import { Clouds } from './clouds.js';
+import { erode } from './erosion.js';
 import { skyEnvironment, terrainMaterial, grainShared } from './pbr.js';
 
 export const SIZE = 10000, N = 500, CELL = SIZE / N, EDGE = 4300, CEIL = 1700;
@@ -80,7 +81,7 @@ function gully(x, y, dx, dy) { // dx,dy: Richtung quer zum Hang
   }
   return sum / wt;
 }
-for (const [wave, depth] of [[620, 120], [290, 58], [135, 19]]) {
+for (const [wave, depth] of [[620, 105], [290, 46], [135, 10]]) {
   const S = H.slice();
   for (let j = 1; j < N; j++) for (let i = 1; i < N; i++) {
     const k = j * V + i, h = S[k]; if (h < 16) continue;
@@ -91,6 +92,9 @@ for (const [wave, depth] of [[620, 120], [290, 58], [135, 19]]) {
     CUT[k] += c * m * (depth / 130);
   }
 }
+/* Danach echter Regen: Tropfen für Tropfen simuliert (erosion.js) */
+export const RAIN = erode(H, V);
+for (let k = 0; k < H.length; k++) CUT[k] = CUT[k] * 0.55 + Math.max(-0.7, Math.min(0.5, RAIN.cut[k] / 75)); // Farbe folgt dem tatsächlichen Abtrag
 /* Schluchten zuletzt, damit sie frei befliegbar bleiben */
 for (let j = 0; j < V; j++) for (let i = 0; i < V; i++) {
   const k = j * V + i; if (H[k] <= -14) continue; const x = i * CELL - SIZE / 2, z = j * CELL - SIZE / 2;
@@ -180,7 +184,7 @@ export function buildWorld(scene, renderer, detail = true) {
   }
   const fine = terrainMaterial(true), plain = terrainMaterial(false), mat = detail ? fine : plain, land = [];
   const col = new THREE.Color(), cc = {};
-  const pal = { sand: 0xf0c58c, grass: 0x7f8f45, grass2: 0x9a9a4a, rock: 0xb0645a, rock2: 0x8d4d58, rock3: 0xcf8264, snow: 0xffe6da, bed: 0x3c6f78 };
+  const pal = { sand: 0xf0c58c, grass: 0x7f8f45, grass2: 0x9a9a4a, rock: 0xb0645a, rock2: 0x8d4d58, rock3: 0xcf8264, snow: 0xffe6da, bed: 0x3c6f78, silt: 0xc9a06a, brook: 0x3f6f86 };
   for (const k in pal) cc[k] = new THREE.Color(pal[k]);
   const shade = new THREE.Color(0xa294c8);
   const CH = 50;
@@ -204,6 +208,11 @@ export function buildWorld(scene, renderer, detail = true) {
         const cut = (CUT[q[t[0]]] + CUT[q[t[1]]] + CUT[q[t[2]]]) / 3; // Rinnen dunkel und bewachsen, Grate hell und kahl
         if (h > 14) { if (cut < -0.12 && up > 0.6 && h < 420) col.lerp(cc.grass, Math.min(0.75, -cut * 1.6)); else if (cut > 0.1 && up < 0.86) col.lerp(cc.rock3, Math.min(0.75, cut * 1.3)); col.multiplyScalar(1 + Math.max(-0.42, Math.min(0.34, cut * 0.6))); }
         col.multiplyScalar(0.9 + r * 0.2);
+        const wet = (RAIN.flow[q[t[0]]] + RAIN.flow[q[t[1]]] + RAIN.flow[q[t[2]]]) / 3, silt = (RAIN.laid[q[t[0]]] + RAIN.laid[q[t[1]]] + RAIN.laid[q[t[2]]]) * 133; // Wassermenge, Ablagerung in m
+        if (h > 14 && rough !== 0.42) {
+          if (silt > 12 && up > 0.8) col.lerp(cc.silt, Math.min(0.32, silt * 0.004)); // Schwemmfächer am Hangfuss
+          const brook = sstep(110, 260, wet) * sstep(2, -12, (RAIN.cut[q[t[0]]] + RAIN.cut[q[t[1]]] + RAIN.cut[q[t[2]]]) / 3); if (brook > 0) { col.lerp(cc.brook, brook * 0.8); rough = rough + (0.34 - rough) * brook; } // Bachläufe glänzen
+        }
         const s = (sh[q[t[0]]] + sh[q[t[1]]] + sh[q[t[2]]]) / 3;
         if (s > 0) { cc.t ||= new THREE.Color(); cc.t.copy(col).multiply(shade); col.lerp(cc.t, s * 0.75); }
         for (const p of P) { pos.push(p[0], p[1], p[2]); cols.push(Math.min(255, col.r * 255), Math.min(255, col.g * 255), Math.min(255, col.b * 255), rough * 255); }
