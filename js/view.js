@@ -7,7 +7,7 @@ export class CombatView {
     this.scene = scene; this.n = 320;
     this.tr = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }), this.n); this.tr.frustumCulled = false; this.tr.setColorAt(0, C.set(0xffffff)); scene.add(this.tr);
     this.rockets = Array.from({ length: 14 }, () => {
-      const g = new THREE.Group(), m = new THREE.Mesh(new THREE.CylinderGeometry(.32, .32, 4.4, 6).rotateX(Math.PI / 2), new THREE.MeshLambertMaterial({ color: 0xf4eef2, flatShading: true })), n = new THREE.Mesh(new THREE.ConeGeometry(.32, 1, 6).rotateX(Math.PI / 2), new THREE.MeshLambertMaterial({ color: 0xff5a3c })); n.position.z = 2.7;
+      const g = new THREE.Group(), m = new THREE.Mesh(new THREE.CylinderGeometry(.32, .32, 4.4, 6).rotateX(Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0xf4eef2, metalness: .5, roughness: .35, flatShading: true })), n = new THREE.Mesh(new THREE.ConeGeometry(.32, 1, 6).rotateX(Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0xff5a3c, roughness: .4 })); n.position.z = 2.7;
       const s = this.sprite(0xffb060, 7); s.position.z = -2.6; g.add(m, n, s); g.visible = false; scene.add(g); return { g, trail: new Trail(scene, 1.6, .75), of: null };
     });
     this.fl = Array.from({ length: 48 }, () => { const s = this.sprite(0xfff0b0, 8); s.visible = false; scene.add(s); return s; });
