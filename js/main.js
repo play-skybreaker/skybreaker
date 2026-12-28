@@ -112,12 +112,12 @@ $('swap').onclick = () => { net.team = 1 - net.team; if (me) me.team = net.team;
 $('startNet').onclick = () => { audio.unlock(); net.startRound(); };
 for (const k of ['mode', 'fill', 'ndiff']) for (const e of document.querySelectorAll(`[name=${k}]`)) e.onchange = () => { if (net?.isHost) net.cfg = { ...net.cfg, [k === 'ndiff' ? 'diff' : k]: k === 'fill' ? +e.value : e.value }; };
 function drawLobby() {
-  const c = net?.cfg, list = net ? net.roster() : [], key = net && !busy ? JSON.stringify([list, c.mode, c.fill, c.diff, c.ph, net.isHost, net.trouble]) : 'aus' + busy; if (key === lobbyKey) return; lobbyKey = key;
+  const c = net?.cfg, list = net ? net.roster() : [], key = net && !busy ? JSON.stringify([list, c.mode, c.fill, c.diff, c.ph, net.isHost, net.trouble, net.link?.via]) : 'aus' + busy; if (key === lobbyKey) return; lobbyKey = key;
   const inRoom = !!net && !busy; $('gate').hidden = inRoom; $('lobby').hidden = !inRoom; $('modeRow').hidden = inRoom; if (!inRoom) return;
   $('roomCode').textContent = net.code; $('players').replaceChildren(...list.map(p => { const li = document.createElement('li'), dot = document.createElement('i'); dot.style.background = hex(p.color); li.append(dot, `${p.name}${p.me ? ' (du)' : ''}, ${TYPES[p.type].name}${c.mode === 'team' ? ', Team ' + TEAM[p.team] : ''}${p.host ? ', Host' : ''}${p.away ? ', gerade weg' : ''}`); return li; }));
   for (const [k, v] of [['mode', c.mode], ['fill', c.fill], ['ndiff', c.diff]]) for (const e of document.querySelectorAll(`[name=${k}]`)) { e.checked = e.value === String(v); e.disabled = !net.isHost; }
   $('swap').hidden = c.mode !== 'team' || c.ph === 'play'; $('swap').textContent = `Zu Team ${TEAM[1 - net.team]} wechseln`; $('startNet').hidden = !net.isHost; $('waitNet').hidden = net.isHost; $('waitNet').textContent = net.trouble ? 'Verbindung unterbrochen, wird wiederhergestellt …' : 'Der Host startet die Runde.';
-  $('again').hidden = !net.isHost;
+  $('again').hidden = !net.isHost; $('via').textContent = net.link?.via || '';
 }
 available().then(a => { $('net').textContent = a.text; $('net').className = a.ok ? 'ok' : 'no'; if (!a.ok) $('create').disabled = $('join').disabled = true; });
 { const h = location.hash.slice(1).toUpperCase(); if (/^[A-Z0-9]{4}$/.test(h)) { $('code').value = h; pref.play = 'online'; for (const e of document.querySelectorAll('[name=play]')) e.checked = e.value === 'online'; } }
@@ -128,6 +128,7 @@ available().then(a => { $('net').textContent = a.text; $('net').className = a.ok
 showPlay(); addEventListener('pagehide', () => net?.leave()); addEventListener('pageshow', e => { if (e.persisted && net?.closed) location.reload(); });
 let hidAt = 0; const awake = () => { if (hidAt && performance.now() - hidAt > 6000) net?.link?.wake?.(); hidAt = 0; };
 document.addEventListener('visibilitychange', () => { if (document.hidden) hidAt = performance.now(); else awake(); }); addEventListener('online', () => net?.link?.wake?.());
+let lock = null; const stayOn = async () => { try { if (net && !document.hidden && (!lock || lock.released)) lock = await navigator.wakeLock?.request('screen'); else if (!net && lock) { lock.release(); lock = null; } } catch { /* Handy erlaubt es gerade nicht */ } }; setInterval(stayOn, 4000); // Bildschirm im Raum anlassen
 setInterval(() => { if (net && !busy && !net.closed) keepRoom(net); }, 20000);
 
 $('go').onclick = () => newGame(true); $('free').onclick = () => newGame(false); $('resume').onclick = resume; $('quit').onclick = () => net ? leaveRoom() : toMenu();
