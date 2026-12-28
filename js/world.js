@@ -6,6 +6,8 @@ import { erode } from './erosion.js';
 import { skyEnvironment, grainShared } from './pbr.js';
 import { makeTowns, roofAt, inTown, streetMap, buildCity } from './city.js';
 import { Probe, LAYER } from './probe.js';
+import { MAPS } from './maps.js';
+import { setGrid } from './wfc.js';
 import { splatMaps, splatMaterial, shadeU, streetU, townU, LIGHT } from './splat.js';
 
 export const SIZE = 10000, N = 500, CELL = SIZE / N, EDGE = 4300, CEIL = 1700;
@@ -26,22 +28,9 @@ export function rng(seed) { return () => { seed = seed + 0x6D2B79F5 | 0; let t =
 const sstep = (a, b, x) => { x = Math.min(1, Math.max(0, (x - a) / (b - a))); return x * x * (3 - 2 * x); };
 
 /* ---------- Inseln und Schluchten ---------- */
-const ISLES = [ // x, z, Radius, Gipfelhöhe
-  [0, -250, 2150, 720], [-2750, 1350, 1150, 470], [2700, 1500, 1250, 560], [2650, -2150, 1000, 400],
-  [-2500, -2250, 1250, 540], [-650, 3050, 700, 260], [1150, 3300, 420, 190], [-3700, -500, 480, 260], [3850, -300, 430, 240],
-];
-const CANYONS = [ // Stützpunkte, halbe Breite
-  { w: 72, p: [[250, 2300], [180, 1600], [-260, 1150], [-420, 650], [-60, 250], [330, -150], [260, -650], [-170, -1000], [-260, -1500], [100, -2000], [150, -2700]] },
-  { w: 62, p: [[-2500, -350], [-1800, -420], [-1300, -180], [-850, -330], [-400, -160], [120, 90]] },
-  { w: 62, p: [[300, -300], [800, -520], [1250, -350], [1700, -560], [2500, -500]] },
-  { w: 60, p: [[2050, 2900], [2350, 2200], [2750, 1750], [2600, 1200], [2900, 600], [2950, 100]] },
-  { w: 60, p: [[-3700, -2300], [-3000, -2000], [-2500, -2300], [-2000, -2100], [-1100, -2300]] },
-  { w: 58, p: [[-3900, 1900], [-3200, 1450], [-2700, 1500], [-2300, 1100], [-1500, 1000]] },
-].map(c => {
-  const curve = new THREE.CatmullRomCurve3(c.p.map(([x, z]) => new THREE.Vector3(x, 0, z)));
-  return { w: c.w, curve, pts: curve.getSpacedPoints(70) };
-});
-export const canyonPath = i => CANYONS[i].curve;
+let MAP = MAPS.inseln, CANYONS = [];
+/** Startplätze: Abstand von der Mitte */
+export let SPAWN = 3450;
 
 function canyonDist(x, z) {
   let best = 1e9;
@@ -57,12 +46,16 @@ function canyonDist(x, z) {
 function baseHeight(x, z) {
   const wx = x + (noise(x / 420, z / 420) - 0.5) * 420, wz = z + (noise(x / 420 + 40, z / 420 + 9) - 0.5) * 420;
   let t = -1, peak = 0;
-  for (const [ix, iz, r, p] of ISLES) {
+  for (const [ix, iz, r, p] of MAP.isles) {
     const k = (1 - Math.hypot(wx - ix, wz - iz) / r) * r / 1000;
     if (k > t) { t = k; peak = p; }
   }
   // t: Abstand zur Küste in km (positiv = Land)
   let h = Math.max(-40, t * 170);
+  if (t > 0 && MAP.mesa) { // Tafelberge: Stufen mit steilen Kanten
+    const n = noise(wx / 900 + 3, wz / 900 - 8) * .62 + noise(wx / 330 - 5, wz / 330 + 2) * .3 + noise(wx / 120, wz / 120) * .08, k = sstep(.05, .5, t);
+    return Math.min(h, 30) + k * (sstep(.34, .40, n) * 95 + sstep(.50, .55, n) * 105 + sstep(.64, .68, n) * 120 + noise(wx / 150 + 9, wz / 150) * 16);
+  }
   if (t > 0) {
     let ridge = 0, amp = 0.62, f = 1 / 760;
     for (let o = 0; o < 3; o++) { const n = 1 - Math.abs(noise(wx * f + o * 17, wz * f - o * 11) * 2 - 1); ridge += n * n * amp; amp *= 0.42; f *= 2.05; }
@@ -71,7 +64,6 @@ function baseHeight(x, z) {
   return h;
 }
 const V = N + 1, H = new Float32Array(V * V), CUT = new Float32Array(V * V); // CUT: -1 = Rinne, +1 = Grat
-for (let j = 0; j < V; j++) for (let i = 0; i < V; i++) H[j * V + i] = baseHeight(i * CELL - SIZE / 2, j * CELL - SIZE / 2);
 
 /* ---------- Erosions-Rauschen ----------
    Wasser fliesst hangabwärts. Darum liegen Wellen quer zum Gefälle: ihre Täler werden zu Rinnen, ihre Kämme zu Graten,
@@ -84,8 +76,14 @@ function gully(x, y, dx, dy) { // dx,dy: Richtung quer zum Hang
   }
   return sum / wt;
 }
+export let RAIN = null, TOWNS = [], ARCHES = [];
+/** Gelände einer Karte ausrechnen, in Häppchen (yield), damit Netz und Anzeige zwischendurch weiterlaufen */
+function* shape(map) {
+  MAP = map; SPAWN = map.spawn; CUT.fill(0); TOWNS = []; ARCHES = [];
+  CANYONS = map.canyons.map(c => { const curve = new THREE.CatmullRomCurve3(c.p.map(([x, z]) => new THREE.Vector3(x, 0, z))); return { w: c.w, curve, pts: curve.getSpacedPoints(70) }; });
+  for (let j = 0; j < V; j++) { if (j % 170 === 169) yield; for (let i = 0; i < V; i++) H[j * V + i] = baseHeight(i * CELL - SIZE / 2, j * CELL - SIZE / 2); }
 for (const [wave, depth] of [[620, 105], [290, 46], [135, 10]]) {
-  const S = H.slice();
+  yield; const S = H.slice();
   for (let j = 1; j < N; j++) for (let i = 1; i < N; i++) {
     const k = j * V + i, h = S[k]; if (h < 16) continue;
     const gx = (S[k + 1] - S[k - 1]) / (2 * CELL), gz = (S[k + V] - S[k - V]) / (2 * CELL), g = Math.hypot(gx, gz);
@@ -96,13 +94,17 @@ for (const [wave, depth] of [[620, 105], [290, 46], [135, 10]]) {
   }
 }
 /* Danach echter Regen: Tropfen für Tropfen simuliert (erosion.js) */
-export const RAIN = erode(H, V);
+yield; RAIN = erode(H, V); yield;
 for (let k = 0; k < H.length; k++) CUT[k] = CUT[k] * 0.55 + Math.max(-0.7, Math.min(0.5, RAIN.cut[k] / 75)); // Farbe folgt dem tatsächlichen Abtrag
 /* Schluchten zuletzt, damit sie frei befliegbar bleiben */
 for (let j = 0; j < V; j++) for (let i = 0; i < V; i++) {
-  const k = j * V + i; if (H[k] <= -14) continue; const x = i * CELL - SIZE / 2, z = j * CELL - SIZE / 2;
+  if (!i && j % 170 === 169) yield; const k = j * V + i; if (H[k] <= -14) continue; const x = i * CELL - SIZE / 2, z = j * CELL - SIZE / 2;
   const d = canyonDist(x + (noise(x / 90, z / 90) - 0.5) * 46, z + (noise(x / 90 + 7, z / 90 + 3) - 0.5) * 46);
   if (d < 260) { const c = d < 0 ? -16 : -16 + Math.pow(d / 60, 0.8) * 230; if (c < H[k]) { H[k] = c; CUT[k] *= 0.3; } }
+}
+
+  yield; setGrid(map.grid); TOWNS = makeTowns(terrain, noise, rng, map);
+  ARCHES = map.arches.map(([c, t]) => { const p = CANYONS[c].curve.getPointAt(t), d = CANYONS[c].curve.getTangentAt(t); return { x: p.x, y: 10, z: p.z, r: CANYONS[c].w + 42, tube: 17, tx: d.x, tz: d.z }; });
 }
 
 /** Geländehöhe, exakt auf den sichtbaren Dreiecken */
@@ -115,15 +117,10 @@ export function terrain(x, z) {
 }
 
 /* ---------- Städte (Wave Function Collapse) ---------- */
-export const TOWNS = makeTowns(terrain, noise, rng);
 /** Höhe des Hindernisses: Gelände oder Hausdach */
 export const ground = (x, z) => Math.max(terrain(x, z), roofAt(TOWNS, x, z));
 
 /* ---------- Felsbögen über den Schluchten ---------- */
-export const ARCHES = [[0, 0.30], [0, 0.66], [1, 0.62], [2, 0.55], [3, 0.42], [4, 0.55], [5, 0.50]].map(([c, t]) => {
-  const p = CANYONS[c].curve.getPointAt(t), d = CANYONS[c].curve.getTangentAt(t);
-  return { x: p.x, y: 10, z: p.z, r: CANYONS[c].w + 42, tube: 17, tx: d.x, tz: d.z };
-});
 /** Abstand zum nächsten Felsbogen (negativ = im Fels) */
 export function archDist(x, y, z) {
   let best = 1e9;
@@ -175,12 +172,18 @@ export function buildWorld(scene, renderer, detail = true) {
   }));
   sky.frustumCulled = false; sky.renderOrder = -10; scene.add(sky); sky.layers.enable(LAYER);
 
-  const streets = streetMap(TOWNS); streetU.value = streets; townU.value = [0, 1, 2, 3].map(i => TOWNS[i] ? new THREE.Vector2(TOWNS[i].cx, TOWNS[i].cz) : new THREE.Vector2(1e6, 1e6));
-  const maps = splatMaps(V, CELL, SIZE, H, RAIN, CUT, noise), fine = splatMaterial(true, maps, V, CELL, SIZE), plain = splatMaterial(false, maps, V, CELL, SIZE), mat = detail ? fine : plain, land = [];
+  let stage = null, streets, maps, fine, plain, tree, city, land = [], now = 'abend'; const dep = new Uint8Array(V * V);
+  const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), S = new THREE.Vector3(), P = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0);
+  /** Alte Karte wegräumen, neue bauen */
+  function* stageOf(id) {
+  if (stage) { scene.remove(stage); stage.traverse(o => { o.geometry?.dispose(); o.material?.dispose(); if (o.isInstancedMesh) o.dispose(); }); streets.dispose(); for (const t of maps) t.dispose(); fine.dispose(); plain.dispose(); }
+  yield* shape(MAPS[id]); yield; stage = new THREE.Group(); stage.visible = false; scene.add(stage);
+  streets = streetMap(TOWNS); streetU.value = streets; townU.value = [0, 1, 2, 3].map(i => TOWNS[i] ? new THREE.Vector2(TOWNS[i].cx, TOWNS[i].cz) : new THREE.Vector2(1e6, 1e6)); yield;
+  maps = splatMaps(V, CELL, SIZE, H, RAIN, CUT, noise, MAP.snow); fine = splatMaterial(true, maps, V, CELL, SIZE, id, MAP.pal); plain = splatMaterial(false, maps, V, CELL, SIZE, id, MAP.pal); const mat = detail ? fine : plain; land = [];
   const col = new THREE.Color();
   const CH = 50, L = 255 / LIGHT;
   for (let cj = 0; cj < N; cj += CH) for (let ci = 0; ci < N; ci += CH) {
-    const pos = [], cols = [];
+    if (!ci) yield; const pos = [], cols = [];
     for (let j = cj; j < cj + CH; j++) for (let i = ci; i < ci + CH; i++) {
       const k = j * V + i, q = [k, k + 1, k + V, k + V + 1];
       if (H[q[0]] < -14 && H[q[1]] < -14 && H[q[2]] < -14 && H[q[3]] < -14) continue;
@@ -199,7 +202,42 @@ export function buildWorld(scene, renderer, detail = true) {
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     g.setAttribute('color', new THREE.BufferAttribute(new Uint8Array(cols), 4, true));
     g.computeBoundingSphere();
-    const m = new THREE.Mesh(g, mat); m.matrixAutoUpdate = false; scene.add(m); land.push(m);
+    const m = new THREE.Mesh(g, mat); m.matrixAutoUpdate = false; stage.add(m); land.push(m);
+  }
+
+  for (const m of land) m.layers.enable(LAYER);
+  for (let i = 0; i < dep.length; i++) dep[i] = Math.max(0, Math.min(255, (H[i] + 40) / 50 * 255)); depth.needsUpdate = true; yield;
+  /* Felsbögen */
+  for (const a of ARCHES) {
+    const g = new THREE.TorusGeometry(a.r, a.tube, 6, 13, Math.PI).toNonIndexed(), p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) { const x = Math.round(p.getX(i)), y = Math.round(p.getY(i)), z = Math.round(p.getZ(i)); p.setXYZ(i, x + (hash(x + 500, y * 3 + z) - .5) * 9, y + (hash(y + 90, x * 5 + z) - .3) * 9, z + (hash(z + 70, x * 7 + y) - .5) * 9); }
+    const c = []; for (let i = 0; i < p.count; i += 3) { col.setScalar((1.15 + hash(i, 7) * .3) / LIGHT); for (let q = 0; q < 3; q++) c.push(col.r, col.g, col.b); }
+    g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3));
+    const m = new THREE.Mesh(g, mat); m.position.set(a.x, a.y - 10, a.z); m.rotation.y = Math.atan2(a.tx, a.tz); stage.add(m); land.push(m); m.layers.enable(LAYER);
+    const legs = new THREE.CylinderGeometry(a.tube, a.tube * 1.25, 40, 6); // Füsse reichen unter Wasser
+    legs.setAttribute('color', new THREE.Float32BufferAttribute(new Array(legs.attributes.position.count).fill([1.2 / LIGHT, 1.2 / LIGHT, 1.2 / LIGHT]).flat(), 3));
+    for (const s of [-1, 1]) { const l = new THREE.Mesh(legs, mat); l.position.set(a.x + s * a.r * a.tz, a.y - 28, a.z - s * a.r * a.tx); stage.add(l); land.push(l); l.layers.enable(LAYER); }
+  }
+
+  /* Bäume */
+  const R = rng(7), spots = [];
+  for (let tries = 0; tries < 60000 && spots.length < MAP.trees; tries++) {
+    const x = (R() - .5) * 9000, z = (R() - .5) * 9000, h = ground(x, z);
+    if (h < 14 || h > 330 || noise(x / 170, z / 170) < 0.48 || inTown(TOWNS, x, z)) continue;
+    if (Math.abs(ground(x + 12, z) - h) > 8 || Math.abs(ground(x, z + 12) - h) > 8) continue;
+    spots.push([x, h, z]);
+  }
+  for (const t of TOWNS) for (const [x, z] of t.trees) spots.push([x, terrain(x, z), z, .42]); // Gärten und Parks
+  tree = new THREE.InstancedMesh(new THREE.ConeGeometry(6, 20, 5).translate(0, 8, 0), new THREE.MeshStandardMaterial({ flatShading: true, roughness: 0.95, envMapIntensity: 0.8 }), spots.length);
+  const [t1, t2] = MAP.treeCol || [0x4f6b3e, 0xc9703f];
+  spots.forEach(([x, h, z, small], i) => {
+    const s = (0.7 + R() * 0.9) * (small ?? 1); M.compose(P.set(x, h - 1, z), Q.setFromAxisAngle(Y, R() * 6), S.set(s, s * (0.9 + R() * .5), s)); tree.setMatrixAt(i, M);
+    tree.setColorAt(i, col.set(R() < .12 ? t2 : t1).multiplyScalar(.75 + R() * .5));
+  });
+  tree.frustumCulled = false; stage.add(tree); tree.layers.enable(LAYER);
+
+  /* Städte */
+  city = buildCity(stage, TOWNS, time); for (const m of city.meshes) m.layers.enable(LAYER); city.rooms(detail); vol?.setLand(H); world.id = id; world.setTime(now); stage.visible = true;
   }
 
   /** Schlagschatten der Berge für den aktuellen Sonnenstand */
@@ -213,11 +251,8 @@ export function buildWorld(scene, renderer, detail = true) {
     maps[1].needsUpdate = true;
   }
 
-  for (const m of land) m.layers.enable(LAYER);
 
   /* Meer */
-  const dep = new Uint8Array(V * V);
-  for (let i = 0; i < dep.length; i++) dep[i] = Math.max(0, Math.min(255, (H[i] + 40) / 50 * 255));
   const depth = new THREE.DataTexture(dep, V, V, THREE.RedFormat); depth.minFilter = depth.magFilter = THREE.LinearFilter; depth.unpackAlignment = 1; depth.needsUpdate = true;
   const sea = new THREE.Mesh(seaDisc(), new THREE.ShaderMaterial({
     uniforms: { time, depth: { value: depth }, grain: { value: grainShared() }, ...AIR_U },
@@ -269,37 +304,6 @@ export function buildWorld(scene, renderer, detail = true) {
   }));
   sea.frustumCulled = false; scene.add(sea); sea.layers.enable(LAYER);
 
-  /* Felsbögen */
-  for (const a of ARCHES) {
-    const g = new THREE.TorusGeometry(a.r, a.tube, 6, 13, Math.PI).toNonIndexed(), p = g.attributes.position;
-    for (let i = 0; i < p.count; i++) { const x = Math.round(p.getX(i)), y = Math.round(p.getY(i)), z = Math.round(p.getZ(i)); p.setXYZ(i, x + (hash(x + 500, y * 3 + z) - .5) * 9, y + (hash(y + 90, x * 5 + z) - .3) * 9, z + (hash(z + 70, x * 7 + y) - .5) * 9); }
-    const c = []; for (let i = 0; i < p.count; i += 3) { col.setScalar((1.15 + hash(i, 7) * .3) / LIGHT); for (let q = 0; q < 3; q++) c.push(col.r, col.g, col.b); }
-    g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3));
-    const m = new THREE.Mesh(g, mat); m.position.set(a.x, a.y - 10, a.z); m.rotation.y = Math.atan2(a.tx, a.tz); scene.add(m); land.push(m); m.layers.enable(LAYER);
-    const legs = new THREE.CylinderGeometry(a.tube, a.tube * 1.25, 40, 6); // Füsse reichen unter Wasser
-    legs.setAttribute('color', new THREE.Float32BufferAttribute(new Array(legs.attributes.position.count).fill([1.2 / LIGHT, 1.2 / LIGHT, 1.2 / LIGHT]).flat(), 3));
-    for (const s of [-1, 1]) { const l = new THREE.Mesh(legs, mat); l.position.set(a.x + s * a.r * a.tz, a.y - 28, a.z - s * a.r * a.tx); scene.add(l); land.push(l); l.layers.enable(LAYER); }
-  }
-
-  /* Bäume */
-  const R = rng(7), spots = [];
-  for (let tries = 0; tries < 60000 && spots.length < 3200; tries++) {
-    const x = (R() - .5) * 9000, z = (R() - .5) * 9000, h = ground(x, z);
-    if (h < 14 || h > 330 || noise(x / 170, z / 170) < 0.48 || inTown(TOWNS, x, z)) continue;
-    if (Math.abs(ground(x + 12, z) - h) > 8 || Math.abs(ground(x, z + 12) - h) > 8) continue;
-    spots.push([x, h, z]);
-  }
-  for (const t of TOWNS) for (const [x, z] of t.trees) spots.push([x, terrain(x, z), z, .42]); // Gärten und Parks
-  const tree = new THREE.InstancedMesh(new THREE.ConeGeometry(6, 20, 5).translate(0, 8, 0), new THREE.MeshStandardMaterial({ flatShading: true, roughness: 0.95, envMapIntensity: 0.8 }), spots.length);
-  const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), S = new THREE.Vector3(), P = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0);
-  spots.forEach(([x, h, z, small], i) => {
-    const s = (0.7 + R() * 0.9) * (small ?? 1); M.compose(P.set(x, h - 1, z), Q.setFromAxisAngle(Y, R() * 6), S.set(s, s * (0.9 + R() * .5), s)); tree.setMatrixAt(i, M);
-    tree.setColorAt(i, col.set(R() < .12 ? 0xc9703f : 0x4f6b3e).multiplyScalar(.75 + R() * .5));
-  });
-  tree.frustumCulled = false; scene.add(tree); tree.layers.enable(LAYER);
-
-  /* Städte */
-  const city = buildCity(scene, TOWNS, time); for (const m of city.meshes) m.layers.enable(LAYER);
 
   /* Wolken */
   const puffs = [], CR = rng(21);
@@ -315,14 +319,17 @@ export function buildWorld(scene, renderer, detail = true) {
   cloud.frustumCulled = false; scene.add(cloud); cloud.layers.enable(LAYER); // in Spiegelungen immer die einfachen Wolken, die Volumenwolken wären zu teuer
   let vol = null; const canVol = Clouds.supported(renderer);
 
-  return {
+  const world = {
+    id: null,
+    /** Karte wechseln: Generator, wird von load() Stück für Stück abgearbeitet */
+    stageOf,
     /** Tageszeit: Himmel, Licht, Spiegelungen und Schatten passen immer zusammen */
     setTime(name) {
-      const T = setTime(name); sun.color.copy(SUN_COLOR); sun.intensity = T.light; sun.position.copy(SUN); hemi.color.set(T.hemi[0]); hemi.groundColor.set(T.hemi[1]); hemi.intensity = T.hemi[2]; fill.color.set(T.fill[0]); fill.intensity = T.fill[1];
+      now = name; const T = setTime(name); sun.color.copy(SUN_COLOR); sun.intensity = T.light; sun.position.copy(SUN); hemi.color.set(T.hemi[0]); hemi.groundColor.set(T.hemi[1]); hemi.intensity = T.hemi[2]; fill.color.set(T.fill[0]); fill.intensity = T.fill[1];
       shadeU.value.set(T.shade); streets.cast(); city.lights(T.lamps); cloud.material.color.set(T.puff[0]); cloud.material.emissive.set(T.puff[1]); castShadows();
       skyEnv?.dispose(); skyEnv = skyEnvironment(renderer, SKY_GLSL, AIR_U); for (const m of [fine, plain, tree.material, ...city.meshes.map(m => m.material)]) m.envMap = skyEnv.texture; // Landschaft: Himmelslicht, abgedunkelt nach freier Sicht zum Himmel (splat.js)
     },
-    setDetail(on) { for (const m of land) m.material = on ? fine : plain; city.rooms(on); }, // feine Körnung und Räume hinter den Fenstern an/aus
+    setDetail(on) { detail = on; for (const m of land) m.material = on ? fine : plain; city.rooms(on); }, // feine Körnung und Räume hinter den Fenstern an/aus
     /** Volumenwolken an/aus; ohne sie erscheinen die einfachen Wolken */
     setClouds(on) { if (on && canVol && !vol) vol = new Clouds(scene, H, V, SIZE); if (vol) vol.on = on && canVol; if (vol?.on) cloud.layers.disable(0); else cloud.layers.enable(0); },
     /** Spiegelung der echten Umgebung an/aus */
@@ -333,6 +340,7 @@ export function buildWorld(scene, renderer, detail = true) {
     /** 0..1: wie tief ein Punkt in einer Wolke steckt */
     inCloud(p) { if (vol?.on) return 0; let m = 0; for (const [x, y, z, r] of puffs) { const a = (p.x - x) / (r * 1.3), b = (p.y - y) / (r * .62), c = (p.z - z) / (r * 1.1), d = a * a + b * b + c * c; if (d < 1.3) m = Math.max(m, 1.3 - d); } return Math.min(1, m); },
   };
+  return world;
 }
 
 /** Kartenbild für das Radar: 1 Pixel pro Geländezelle */

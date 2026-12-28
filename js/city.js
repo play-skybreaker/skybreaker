@@ -5,14 +5,13 @@ import { SUN, SUN_COLOR } from './atmo.js';
 import { ROOMS } from './rooms.js';
 import { grainShared } from './pbr.js';
 
-const SITES = [[-470, 3290, 1.15, 41], [2010, 520, .8, 7], [3790, -300, .7, 19], [-3270, 640, .55, 5]]; // x, z, Grösse der Innenstadt, Startzahl
-const px = 1024, S = px / (GRID * TILE); // Bildpunkte pro Meter
+const px = 1024; // Bildpunkte je Stadt
 /** Alle Städte berechnen. land(x,z): Geländehöhe */
-export function makeTowns(land, noise, rng) {
-  return SITES.map(([cx, cz, rich, seed]) => {
+export function makeTowns(land, noise, rng, { sites, square, tall = 1, reach = 330 }) {
+  return sites.map(([cx, cz, rich, seed]) => {
     const rand = rng(seed), at = i => (i + .5) * TILE - HALF, low = (i, j) => { let a = 1e9, b = -1e9; for (let p = -1; p <= 1; p++) for (let q = -1; q <= 1; q++) { const h = land(cx + at(i) + p * 13, cz + at(j) + q * 13); a = Math.min(a, h); b = Math.max(b, h); } return [a, b]; };
-    const core = (i, j) => { const x = at(i), z = at(j); return Math.max(0, 1 - Math.sqrt(x * x + z * z) / 330) * rich; };
-    const ok = []; for (let j = 0; j < GRID; j++) for (let i = 0; i < GRID; i++) { const [a, b] = low(i, j), x = at(i), z = at(j); ok.push(a > 8 && b < 175 && b - a < 11 && Math.sqrt(x * x + z * z) < 355 - 120 * noise((cx + x) / 140, (cz + z) / 140)); }
+    const core = (i, j) => { const x = at(i), z = at(j); return Math.max(0, 1 - Math.sqrt(x * x + z * z) / reach) * rich; };
+    const ok = []; for (let j = 0; j < GRID; j++) for (let i = 0; i < GRID; i++) { const [a, b] = low(i, j), x = at(i), z = at(j); ok.push(a > 8 && b < 175 && b - a < 11 && (square || Math.sqrt(x * x + z * z) < 355 - 120 * noise((cx + x) / 140, (cz + z) / 140))); }
     const res = collapse(rand, (i, j) => ok[j * GRID + i], core); if (!res) return null;
     const boxes = [], cells = Array.from({ length: GRID * GRID }, () => []), trees = [];
     // Kasten in Kachel-Koordinaten (Eingang zeigt nach -z), wird mit der Kachel gedreht
@@ -25,7 +24,7 @@ export function makeTowns(land, noise, rng) {
       if (t.kind === 'haus') { const k = r() < .55 ? 2 : 1; for (let q = 0; q < k; q++) { const w = 9 + r() * 3; put(i, j, t.turn, k === 2 ? q * 13 - 6.5 : (r() - .5) * 8, -3 + r() * 5, w, 8 + r() * 3, 5.5 + r() * 3, [0xf0dcc0, 0xe8c9a8, 0xf4ead8, 0xd9b79a][r() * 4 | 0], 1); } trees.push([i, j, 6, 10], [i, j, -9, 9]); }
       else if (t.kind === 'block') { const h = 11 + r() * 12 + d * 26, col = [0xd9a07c, 0xe6cfae, 0xb9795f, 0xcfc4b8, 0xa9b0b8][r() * 5 | 0], cut = r() < .45; put(i, j, t.turn, 0, -4, 25, 15, h, col); if (cut) put(i, j, t.turn, r() < .5 ? -7 : 7, 7, 10, 9, h * .7, col); else trees.push([i, j, 5, 9], [i, j, -7, 10]); }
       else if (t.kind === 'turm') {
-        const h = 34 + d * d * 95 * (.6 + r() * .7), col = [0x9fb4c4, 0xcfd6da, 0x8796a8, 0xb8a894, 0x6f8296][r() * 5 | 0], w = 15 + r() * 5, a = put(i, j, t.turn, 0, -1, 24, 22, 7 + r() * 5, 0xb4aca6);
+        const h = 34 + d * d * 95 * tall * (.6 + r() * .7), col = [0x9fb4c4, 0xcfd6da, 0x8796a8, 0xb8a894, 0x6f8296][r() * 5 | 0], w = 15 + r() * 5, a = put(i, j, t.turn, 0, -1, 24, 22, 7 + r() * 5, 0xb4aca6);
         const b = put(i, j, t.turn, 0, -1, w, w, h * (.62 + r() * .3), col, 0, a.y), top = b.y + b.h; if (h > 52) { const q = put(i, j, t.turn, 0, -1, w * .72, w * .72, b.h + h * .28, col, 0, a.y); q.seed = b.seed; if (h > 75) put(i, j, 0, 0, -1, .9, .9, q.h + 16, 0x5c5f68, 3, a.y); } else put(i, j, t.turn, (r() - .5) * 5, 1, 5, 4, b.h + 3, 0x8d8a88, 2, a.y);
       } else if (t.kind === 'park') for (let q = 0; q < 5; q++) trees.push([i, j, (r() - .5) * 22, (r() - .5) * 22]);
     });
@@ -42,7 +41,7 @@ export const inTown = (towns, x, z) => towns.some(t => { const u = x - t.cx + HA
 
 /** Strassenkarte: R Asphalt, G Markierung, B Gehweg und Hof, A Schatten der Gebäude */
 export function streetMap(towns) {
-  const c = document.createElement('canvas'); c.width = c.height = px * 2; const g = c.getContext('2d', { willReadFrequently: true }), s2 = document.createElement('canvas'); s2.width = s2.height = px * 2; const q = s2.getContext('2d', { willReadFrequently: true });
+  const S = px / (GRID * TILE), c = document.createElement('canvas'); c.width = c.height = px * 2; const g = c.getContext('2d', { willReadFrequently: true }), s2 = document.createElement('canvas'); s2.width = s2.height = px * 2; const q = s2.getContext('2d', { willReadFrequently: true });
   g.fillStyle = '#000'; g.fillRect(0, 0, px * 2, px * 2);
   towns.forEach((t, k) => t.tiles.forEach((tile, n) => {
     const i = n % GRID, j = n / GRID | 0; g.setTransform(S, 0, 0, S, (k % 2) * px + (i + .5) * TILE * S, (k >> 1) * px + (j + .5) * TILE * S); const R = (col, x, y, w, h) => { g.fillStyle = col; g.fillRect(x, y, w, h); }, o = 14.05;

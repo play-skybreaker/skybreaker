@@ -29,7 +29,7 @@ function layers() {
 }
 
 /** Karte aus Höhe, Steigung und Regen-Simulation: A = Sand, Gras, Geröll, Schnee; B = Erde, Bach, freie Sicht zum Himmel, Schlagschatten (kommt aus world.js) */
-export function splatMaps(V, CELL, SIZE, H, RAIN, CUT, noise) {
+export function splatMaps(V, CELL, SIZE, H, RAIN, CUT, noise, snowAt = 400) {
   const A = new Uint8Array(V * V * 4), B = new Uint8Array(V * V * 4), S = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
   // Wie viel Himmel sieht der Boden? Horizont in acht Richtungen abtasten
   const DIR = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]].map(([a, b]) => [a, b, Math.hypot(a, b) * CELL]), STEPS = [1, 2, 4, 7, 12, 20];
@@ -40,7 +40,7 @@ export function splatMaps(V, CELL, SIZE, H, RAIN, CUT, noise) {
     const x = i * CELL - SIZE / 2, z = j * CELL - SIZE / 2, m = noise(x / 260, z / 260), q = noise(x / 95 + 40, z / 95 - 17), silt = RAIN.laid[k] * 400, cut = CUT[k];
     const land = S(13, 26, h);
     let sand = S(19 + m * 8, 7 + m * 7, h) * S(.62, .8, up);
-    const snow = S(400 + m * 140, 490 + m * 140, h - Math.max(-40, Math.min(40, cut * 60))) * S(.24, .44, up);
+    const snow = S(snowAt + m * 140, snowAt + 90 + m * 140, h - Math.max(-40, Math.min(40, cut * 60))) * S(.24, .44, up);
     let grass = (1 - sand) * (1 - snow) * Math.min(1, S(.7, .85, up) + (cut < -.12 ? S(.55, .7, up) * .6 : 0)) * S(470 + m * 140, 320 + m * 140, h);
     let scree = land * (1 - snow) * (S(.55, .68, up) * S(.88, .76, up) * (.35 + q * .5) + S(.62, .8, up) * S(330 + m * 140, 450 + m * 140, h) * .9 + S(9, 40, silt) * .45 * S(.62, .78, up));
     const flow = RAIN.flow[k], brook = land * S(110, 260, flow) * S(2, -12, RAIN.cut[k]);
@@ -55,14 +55,14 @@ export function splatMaps(V, CELL, SIZE, H, RAIN, CUT, noise) {
 const v3 = h => { const c = new THREE.Color(h); return `vec3(${c.r.toFixed(4)}, ${c.g.toFixed(4)}, ${c.b.toFixed(4)})`; };
 // Je Bodenart zwei Farben, die Oberfläche mischt dazwischen
 const PAL = { sand: [0xe8b880, 0xf8d29c], grass: [0x66793a, 0xa3a450], scree: [0x8c5a50, 0xc69072], snow: [0xf3d4d2, 0xfff1e6], earth: [0x7d6038, 0xbd9a58], rock: [0x98515a, 0xc97560], band: [0xd98e68, 0x84464f] };
-const C = (k, t) => `mix(${v3(PAL[k][0])}, ${v3(PAL[k][1])}, ${t})`;
 
 /** Material fürs Gelände. Die Eckfarbe ist nur noch Licht (Schatten, Rinnen, Facetten), geteilt durch LIGHT. */
 export const LIGHT = 1.7;
 let tex;
 export const streetU = { value: null }, townU = { value: null }; // Strassenkarte und Mittelpunkte der Städte (city.js)
 export const shadeU = { value: new THREE.Color() }; // Farbton im Schlagschatten
-export function splatMaterial(detail, maps, V, CELL, SIZE) {
+export function splatMaterial(detail, maps, V, CELL, SIZE, id = '', own = {}) {
+  const P = { ...PAL, ...own }, C = (k, t) => `mix(${v3(P[k][0])}, ${v3(P[k][1])}, ${t})`;
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: .9, metalness: 0, envMapIntensity: 1.05 });
   m.onBeforeCompile = s => {
     Object.assign(s.uniforms, { splatA: { value: maps[0] }, splatB: { value: maps[1] }, grain: { value: grainShared() }, shadeU, streetU, townU }); if (detail) s.uniforms.ground = { value: tex ||= layers() };
@@ -100,7 +100,7 @@ export function splatMaterial(detail, maps, V, CELL, SIZE) {
         float jag = (mid - .5) * .5;
         vec4 a = A + step(.01, A) * (vec4(Ls.z, Lg.z, Lc.z, Lw.z) - .5) * .95 + step(.01, A) * vec4(jag, -jag, jag * .6, -jag); vec2 b = vec2(B.x, rock) + step(.01, vec2(B.x, rock)) * (vec2(Le.z, Lr.z) - .5) * .95;
         float top = max(max(max(a.x, a.y), max(a.z, a.w)), max(b.x, b.y)) - .22; a = max(a - top, 0.); b = max(b - top, 0.); float sum = 1. / (a.x + a.y + a.z + a.w + b.x + b.y); a *= sum; b *= sum;
-        vec3 rk = ${C('rock', 'clamp(Lr.w * 1.4 - .2, 0., 1.)')}; rk = mix(rk, ${v3(PAL.band[0])}, bandA * .5 * brk); rk = mix(rk, ${v3(PAL.band[1])}, bandB * .5 * (1.2 - brk));
+        vec3 rk = ${C('rock', 'clamp(Lr.w * 1.4 - .2, 0., 1.)')}; rk = mix(rk, ${v3(P.band[0])}, bandA * .5 * brk); rk = mix(rk, ${v3(P.band[1])}, bandB * .5 * (1.2 - brk));
         vec3 c = ${C('sand', 'Ls.w')} * a.x + ${C('grass', 'clamp(Lg.w * .8 + (big - .5) * 2.2 + (mid - .5) * .9 + .1, 0., 1.)')} * a.y + ${C('scree', 'Lc.w')} * a.z + ${C('snow', 'Lw.w')} * a.w + ${C('earth', 'Le.w')} * b.x + rk * b.y;
         float hh = Ls.z * a.x + Lg.z * a.y + Lc.z * a.z + Lw.z * a.w + Le.z * b.x + Lr.z * b.y;
         c *= mix(1., .55 + hh * .9, a.w > .5 ? .35 : .9); // Ritzen dunkler
@@ -118,5 +118,5 @@ export function splatMaterial(detail, maps, V, CELL, SIZE) {
       .replace('#include <aomap_fragment>', 'reflectedLight.indirectDiffuse *= mix(vec3(.24) + diffuseColor.rgb * .9, vec3(1.), gO); reflectedLight.indirectSpecular *= gO;')
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize(normal - (viewMatrix * vec4(gN, 0.)).xyz * 1.7 * gF);');
   };
-  m.customProgramCacheKey = () => 'splat' + detail; return m;
+  m.customProgramCacheKey = () => 'splat' + detail + id; return m;
 }
