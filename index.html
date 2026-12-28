@@ -109,7 +109,7 @@ claude-share{--claude-color:#ffe9cf;--claude-height:44px;margin-left:-10px}
 <div id="menu"><div>
   <h1>Skybreaker</h1>
   <div id="hangar">
-    <div class="pilotbar"><span>Pilot</span><b id="who"></b><button class="link" id="signOut">Abmelden</button></div>
+    <div class="pilotbar"><span>Pilot</span><b id="who"></b><button class="link" id="signOut">Abmelden</button><button class="link lang" lang="en">English</button></div>
     <div id="modeRow"><p>Fünf Minuten Luftkampf. Wer am meisten abschiesst, gewinnt.</p>
       <div class="jets" id="jets" role="radiogroup" aria-label="Jet"></div><p id="about"></p>
       <div class="pilot"><div id="colors" role="radiogroup" aria-label="Farbe"></div><input type="color" id="anyColor" aria-label="Eigene Farbe wählen"></div>
@@ -132,7 +132,7 @@ claude-share{--claude-color:#ffe9cf;--claude-height:44px;margin-left:-10px}
         <fieldset><legend>Mit Bots auf</legend><div class="seg"><label><input type="radio" name="fill" value="0">Keine</label><label><input type="radio" name="fill" value="4">4</label><label><input type="radio" name="fill" value="6">6</label><label><input type="radio" name="fill" value="8">8</label></div></fieldset>
         <fieldset><legend>Bots</legend><div class="seg"><label><input type="radio" name="ndiff" value="leicht">Leicht</label><label><input type="radio" name="ndiff" value="mittel">Mittel</label><label><input type="radio" name="ndiff" value="schwer">Schwer</label></div></fieldset>
         <div class="row"><button class="big" id="startNet">Runde starten</button><button class="big alt" id="swap" hidden></button><button class="big alt" id="leave">Verlassen</button></div>
-        <p id="waitNet" hidden></p><p id="via"></p><p class="keep">Lass Skybreaker offen, bis alle da sind. Am Handy: Link verschicken und gleich hierher zurückkommen.</p>
+        <p id="waitNet" hidden></p><p id="via"></p><p class="keep" id="keep">Lass Skybreaker offen, bis alle da sind. Am Handy: Link verschicken und gleich hierher zurückkommen.</p>
       </div>
     </div>
     <div id="tasksBox"><h3 id="nextJet"></h3><ul class="tasks" id="nextTasks"></ul>
@@ -141,6 +141,7 @@ claude-share{--claude-color:#ffe9cf;--claude-height:44px;margin-left:-10px}
       <details><summary>Admin-Code</summary><div class="row join"><input type="text" id="adminCode" placeholder="ADMIN-…" aria-label="Admin-Code" autocomplete="off" autocapitalize="characters" spellcheck="false"><button class="big alt" id="adminGo">Einlösen</button></div><p id="adminMsg" role="status"></p></details></div>
   </div>
   <div id="login" hidden>
+    <button class="link lang" lang="en" style="float:right">English</button>
     <p>Melde dich als Pilot an. Dein Flugbuch, deine Aufgaben und deine Jets werden für dich gespeichert.</p>
     <div id="known"><h3>Wer fliegt?</h3><div class="row" id="pilots"></div></div>
     <h3>Neuer Pilot</h3><div class="row join"><input type="text" id="newName" maxlength="12" placeholder="Pilotenname" aria-label="Pilotenname" autocomplete="off" spellcheck="false"><button class="big" id="signUp">Anmelden</button></div>
@@ -161,10 +162,10 @@ claude-share{--claude-color:#ffe9cf;--claude-height:44px;margin-left:-10px}
 <div id="load">Inseln werden gebaut …</div>
 <script type="module">
 // kurz warten, damit der Ladehinweis sichtbar ist
-requestAnimationFrame(() => setTimeout(() => import('./js/main.js').catch(async e => {
+requestAnimationFrame(() => setTimeout(() => import('./js/lang.js').then(() => import('./js/main.js')).catch(async e => {
   try { // nach einem Update liegen manchmal alte und neue Dateien gemischt im Speicher: einmal alles frisch holen
     if (!sessionStorage.skyFresh) { sessionStorage.skyFresh = 1; await Promise.all([location.href.split('#')[0], ...performance.getEntriesByType('resource').map(r => r.name).filter(n => /\/js\/[a-z]+\.js$/.test(n))].map(u => fetch(u, { cache: 'reload' }))); location.reload(); return; }
   } catch { /* dann die Meldung zeigen */ }
-  document.getElementById('load').textContent = 'Das Spiel konnte nicht geladen werden. Lade die Seite neu. (' + e.message + ')'; }).then(m => { if (m) try { delete sessionStorage.skyFresh; } catch { /* egal */ } }), 30));
+  document.getElementById('load').textContent = (document.documentElement.lang === 'de' ? 'Das Spiel konnte nicht geladen werden. Lade die Seite neu. (' : 'The game could not be loaded. Reload the page. (') + e.message + ')'; }).then(m => { if (m) try { delete sessionStorage.skyFresh; } catch { /* egal */ } }), 30));
 </script>
 </body></html>
