@@ -1,7 +1,8 @@
 // Städte: Bauplätze, Gebäude aus den WFC-Kacheln, Kollision, Strassenkarte und Fassaden
 import * as THREE from './three.js';
 import { collapse, TILE, GRID, HALF } from './wfc.js';
-import { SUN } from './atmo.js';
+import { SUN, SUN_COLOR } from './atmo.js';
+import { ROOMS } from './rooms.js';
 import { grainShared } from './pbr.js';
 
 const SITES = [[-470, 3290, 1.15, 41], [2010, 520, .8, 7], [3790, -300, .7, 19], [-3270, 640, .55, 5]]; // x, z, Grösse der Innenstadt, Startzahl
@@ -65,7 +66,7 @@ export function streetMap(towns) {
   tex.cast(); return tex;
 }
 
-const lamps = { value: 0 };
+const lamps = { value: 0 }, inside = { rooms: { value: 1 }, sky: { value: 0 }, sunDir: { value: SUN }, sunCol: { value: SUN_COLOR } };
 /** Häuser als Instanzen: Wände mit Fenstern, Dächer, Antennen */
 export function buildCity(scene, towns, time) {
   const all = towns.flatMap(t => t.boxes), g = new THREE.BoxGeometry(1, 1, 1).translate(0, .5, 0), M = new THREE.Matrix4(), col = new THREE.Color(), dim = new Float32Array(all.length * 4);
@@ -73,9 +74,9 @@ export function buildCity(scene, towns, time) {
   all.forEach((b, i) => { M.makeScale(b.w, b.h, b.d).setPosition(b.x, b.y, b.z); mesh.setMatrixAt(i, M); mesh.setColorAt(i, col.set(b.col)); dim.set([b.w, b.h, b.d, b.roof === 3 ? -1 : b.roof === 2 ? -2 : b.seed + (b.roof ? .5 : 0)], i * 4); });
   g.setAttribute('dim', new THREE.InstancedBufferAttribute(dim, 4));
   mat.onBeforeCompile = s => {
-    Object.assign(s.uniforms, { lamps, time, grain: { value: grainShared() } });
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 dim; varying vec3 vL, vNo; varying vec4 vD;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvL = position * dim.xyz; vNo = normal; vD = dim;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vL, vNo; varying vec4 vD; uniform float lamps, time; uniform sampler2D grain; float cR = .85, cM = 0.; vec3 cE = vec3(0.);\nfloat h2(vec2 p){ p = fract(p * vec2(.1031, .1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x * 43.7); }')
+    Object.assign(s.uniforms, { lamps, time, ...inside, grain: { value: grainShared() } });
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 dim; varying vec3 vL, vNo, vEye; varying vec4 vD;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvL = position * dim.xyz; vEye = instanceMatrix[3].xyz + vL - cameraPosition; vNo = normal; vD = dim;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vL, vNo, vEye; varying vec4 vD; uniform float lamps; uniform sampler2D grain; float cR = .85, cM = 0.; vec3 cE = vec3(0.);\nfloat h2(vec2 p){ p = fract(p * vec2(.1031, .1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x * 43.7); }' + ROOMS)
       .replace('#include <color_fragment>', `#include <color_fragment>
         { float sd = floor(abs(vD.w) + .2), house = step(.45, fract(abs(vD.w) + .2)); // + .2 gegen Rundungsflimmern
           vec3 n = abs(vNo); float dirt = texture2D(grain, vec2(vL.x + vL.z + sd, vL.y) / 40.).z;
@@ -86,9 +87,18 @@ export function buildCity(scene, towns, time) {
             float cw = w / max(1., floor(w / mix(3.4, 2.2, office))), ch = mix(3.3, 3.6, office); vec2 c = vec2(u / cw, vL.y / ch), id = floor(c), f = fract(c), aa = fwidth(c) + 1e-4;
             vec2 lo = mix(vec2(.26, .30), vec2(.07, .16), office), hi = mix(vec2(.74, .80), vec2(.93, .92), office), e = smoothstep(lo - aa, lo + aa, f) * (1. - smoothstep(hi - aa, hi + aa, f)); float win = e.x * e.y * step(.5, id.y + .5 - house * .5) * step(vL.y, vD.y - .8);
             float cover = (hi.x - lo.x) * (hi.y - lo.y), far = clamp(max(aa.x, aa.y) * 1.6 - .35, 0., 1.); win = mix(win, cover, far);
-            float r = h2(id + sd * vec2(1.7, 3.1) + (n.x > .5 ? 17. : 0.) + (vNo.x + vNo.z > 0. ? 5. : 0.)), on = mix(step(1. - lamps, r), lamps, far);
+            float wide = mix(1., 3., office); vec2 rid = vec2(floor(id.x / wide), id.y); // Büros: ein Raum über drei Fenster
+            float side = (n.x > .5 ? 17. : 0.) + (vNo.x + vNo.z > 0. ? 5. : 0.), r = h2(rid + sd * vec2(1.7, 3.1) + side), lit = step(1. - lamps, r), on = mix(lit, lamps, far);
             diffuseColor.rgb *= (.86 + dirt * .28) * (1. - .22 * smoothstep(3., 0., vL.y)); diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(.05, .07, .10), vec3(.10, .17, .24), office), win);
-            cR = mix(.85, .12, win); cM = win * .55; cE = mix(vec3(1., .62, .26), vec3(1., .82, .55), fract(r * 7.)) * win * on * (.7 + .6 * fract(r * 13.)) * 1.15; } }`)
+            cR = mix(.85, .12, win); cM = win * .55; cE = mix(vec3(1., .62, .26), vec3(1., .82, .55), fract(r * 7.)) * win * on * (.7 + .6 * fract(r * 13.)) * 1.15;
+            float near = rooms * (1. - smoothstep(.10, .24, max(aa.x, aa.y)));
+            if (near > .01 && win > .01) { // aus der Nähe: echte Tiefe hinter der Scheibe
+              vec3 ray = normalize(vEye), nn = vNo, s = vec3(n.x > .5 ? sunDir.z : sunDir.x, sunDir.y, dot(sunDir, nn)); vec3 v = vec3(n.x > .5 ? ray.z : ray.x, ray.y, max(-dot(ray, nn), .02));
+              vec4 B = vec4(rid.x * wide * cw, rid.y * ch, min(w, (rid.x + 1.) * wide * cw), (rid.y + 1.) * ch - .25); float k = fract(r * 61.7 + sd * .013), D = min(mix(4.6, 6.5, office), (n.x > .5 ? vD.x : vD.z) * .8);
+              vec2 q = vec2(u, min(vL.y, B.w - .01)), wf = (f - lo) / (hi - lo); vec3 col = room(q, v, B, D, k, lit, office, s, vec2(cw, ch), lo, hi); vec4 cur = blind(wf, h2(id + sd + side + 3.), office, lit, (hi - lo) * vec2(cw, ch)); col = mix(col, cur.rgb, cur.a);
+              float glass = .06 + .94 * pow(1. - v.z, 5.); // flach betrachtet spiegelt die Scheibe
+              cE = mix(cE, col * win * (1. - glass) * .92, near); cM = mix(cM, 0., near * win); cR = mix(cR, .06, near * win); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.02), near * win); }
+          } }`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = cR;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = cM;').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += cE;');
   };
   mesh.frustumCulled = false; scene.add(mesh);
@@ -96,5 +106,5 @@ export function buildCity(scene, towns, time) {
   rg.setAttribute('position', new THREE.Float32BufferAttribute(tri.flat().flatMap(i => v[i]), 3)); rg.computeVertexNormals();
   const roof = new THREE.InstancedMesh(rg, new THREE.MeshStandardMaterial({ roughness: .9, flatShading: true }), Math.max(1, h.length)), Q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0), P = new THREE.Vector3(), Z = new THREE.Vector3();
   h.forEach((b, i) => { const t = b.w < b.d; M.compose(P.set(b.x, b.y + b.h, b.z), Q.setFromAxisAngle(Y, t ? Math.PI / 2 : 0), Z.set((t ? b.d : b.w) + 1.4, 3.6, (t ? b.w : b.d) + 1.6)); roof.setMatrixAt(i, M); roof.setColorAt(i, col.set([0xa8503c, 0xb9634a, 0x8d4a44, 0x6d5560][b.seed % 4])); });
-  roof.frustumCulled = false; scene.add(roof); return { meshes: [mesh, roof], lights(v) { lamps.value = v; } };
+  roof.frustumCulled = false; scene.add(roof); return { meshes: [mesh, roof], lights(v) { lamps.value = v; inside.sky.value = Math.min(1, .35 + SUN.y * 1.1); }, rooms(on) { inside.rooms.value = on ? 1 : 0; } };
 }

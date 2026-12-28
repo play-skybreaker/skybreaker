@@ -322,7 +322,7 @@ export function buildWorld(scene, renderer, detail = true) {
       shadeU.value.set(T.shade); streets.cast(); city.lights(T.lamps); cloud.material.color.set(T.puff[0]); cloud.material.emissive.set(T.puff[1]); castShadows();
       skyEnv?.dispose(); skyEnv = skyEnvironment(renderer, SKY_GLSL, AIR_U); for (const m of [fine, plain, tree.material, ...city.meshes.map(m => m.material)]) m.envMap = skyEnv.texture; // Landschaft: Himmelslicht, abgedunkelt nach freier Sicht zum Himmel (splat.js)
     },
-    setDetail(on) { for (const m of land) m.material = on ? fine : plain; }, // feine Körnung an/aus
+    setDetail(on) { for (const m of land) m.material = on ? fine : plain; city.rooms(on); }, // feine Körnung und Räume hinter den Fenstern an/aus
     /** Volumenwolken an/aus; ohne sie erscheinen die einfachen Wolken */
     setClouds(on) { if (on && canVol && !vol) vol = new Clouds(scene, H, V, SIZE); if (vol) vol.on = on && canVol; if (vol?.on) cloud.layers.disable(0); else cloud.layers.enable(0); },
     /** Spiegelung der echten Umgebung an/aus */
