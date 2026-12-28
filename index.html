@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="de" data-mode="menu"><head><meta charset="utf-8">
 <title>Skybreaker</title>
-<meta name="claude:search" content="Skybreaker ist ein 3D-Arcade-Kampfjet-Spiel im Browser. Man fliegt einen Low-Poly-Jet bei Sonnenuntergang über eine Inselgruppe, durch Schluchten und Felsbögen, mit Nachbrenner und Fassrolle. Luftkampf online mit 2 bis 8 Spielern per Raumcode, jeder gegen jeden oder in Teams, oder solo gegen Bots. Drei Jets, Bordkanone, Lenkraketen und Täuschkörper. Steuerung mit Tastatur (WASD oder Pfeiltasten) oder Touch.">
+<meta name="claude:search" content="Skybreaker ist ein 3D-Arcade-Kampfjet-Spiel im Browser. Man fliegt einen Low-Poly-Jet bei Sonnenuntergang über vier Karten (Inseln, Stadt, Wüste, Eis), durch Schluchten und Felsbögen, mit Nachbrenner und Fassrolle. Luftkampf online mit 2 bis 8 Spielern per Raumcode, jeder gegen jeden oder in Teams, oder solo gegen Bots. Sieben Jets, vier davon schaltet man mit Aufgaben frei. Bordkanone, Lenkraketen und Täuschkörper. Steuerung mit Tastatur (WASD oder Pfeiltasten) oder Touch.">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@800;900&family=Barlow+Semi+Condensed:wght@500;600;700&display=swap">
 <style>
@@ -89,7 +89,7 @@ fieldset{border:0;padding:0;margin:0 0 10px;display:flex;flex-wrap:wrap;align-it
 #end{position:fixed;inset:0;overflow:auto;display:grid;place-items:center;padding:20px;background:#2a1238cc;touch-action:pan-y}#end>div{width:min(560px,100%)}#end h2{font:900 clamp(38px,7vw,64px)/1 "Big Shoulders Display",Impact,sans-serif;color:#fff}
 #end table{width:100%;border-collapse:collapse;margin:18px 0 22px;font-size:18px;font-variant-numeric:tabular-nums}#end th{font-size:15px;text-align:right;color:#ffc58a}#end td{padding:7px 0;border-top:1px solid #ffe9cf33;text-align:right}#end :is(th,td):nth-child(2){text-align:left}#end :is(th,td):first-child{width:36px;text-align:left}#end .me td{font-weight:700}
 .jets{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.jets label{position:relative;display:block;padding:10px 11px;border:2px solid #ffe9cf77;border-radius:4px;font-size:14px;line-height:1.25;cursor:pointer;background:#2a123866}.jets b{display:block;font:900 26px/1 "Big Shoulders Display",Impact,sans-serif;color:#fff;margin-bottom:4px}.jets input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}.jets label:has(:checked){border-color:var(--coral);background:#ff5a3c33}.jets label:has(:focus-visible){outline:3px solid #fff;outline-offset:2px}
-.pilot{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:12px 0}.pilot>label,.join{gap:8px}input[type=text]{height:44px;width:130px;padding:0 12px;border:2px solid var(--cream);border-radius:4px;background:#2a123899;color:#fff;font:600 18px "Barlow Semi Condensed",sans-serif;user-select:text;-webkit-user-select:text}#code{width:92px;text-transform:uppercase;letter-spacing:.08em}
+.pilot{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:8px 0}.pilot>label,.join{gap:8px}input[type=text]{height:44px;width:130px;padding:0 12px;border:2px solid var(--cream);border-radius:4px;background:#2a123899;color:#fff;font:600 18px "Barlow Semi Condensed",sans-serif;user-select:text;-webkit-user-select:text}#code{width:92px;text-transform:uppercase;letter-spacing:.08em}
 #colors{display:flex;flex-wrap:wrap;gap:5px}#colors label{position:relative;width:26px;height:26px;min-height:0;border-radius:50%;border:2px solid #0004;cursor:pointer}#colors label:has(:checked){outline:3px solid #fff;outline-offset:1px}#colors input{position:absolute;inset:-6px;width:38px;height:38px;opacity:0;cursor:pointer}#anyColor{width:44px;height:32px;padding:0;border:2px solid var(--cream);border-radius:4px;background:none;cursor:pointer}
 .join{display:flex}.join button.big{padding:0 18px}button:disabled{opacity:.45;cursor:default}#netErr{margin-top:10px;font-weight:700;color:#ffc58a}#netErr:empty{display:none}
 .code{display:flex;flex-wrap:wrap;align-items:center;gap:14px;margin:12px 0}.code b{font:900 56px/1 "Big Shoulders Display",Impact,sans-serif;letter-spacing:.06em;color:#fff;user-select:text;-webkit-user-select:text}.code .big{min-height:44px;font-size:17px;padding:0 16px}
@@ -97,6 +97,11 @@ fieldset{border:0;padding:0;margin:0 0 10px;display:flex;flex-wrap:wrap;align-it
 details{margin-top:18px}summary{min-height:44px;line-height:44px;cursor:pointer;font-weight:700;color:#ffc58a}#menu dl{margin:4px 0 10px}
 #net{display:block;margin-top:14px;font-size:15px}#net::before{content:"";display:inline-block;width:10px;height:10px;border-radius:50%;background:#c9b3c9;margin-right:9px}#net.ok::before{background:#7be08a}#net.no::before{background:var(--coral)}
 claude-share{--claude-color:#ffe9cf;--claude-height:44px;margin-left:-10px}
+.jets .shut{opacity:.62;cursor:default;border-style:dashed}.jets .shut input{cursor:default}.jets{grid-template-columns:repeat(4,minmax(0,1fr))!important;gap:6px!important}.jets label{padding:7px 8px 6px;font-size:13px}.jets b{font-size:23px!important;margin-bottom:2px!important}#menu #about{margin:7px 0 0;font-size:16px}@media(max-width:480px){.jets b{font-size:19px!important}}
+.pilotbar{display:flex;align-items:center;gap:10px;margin-top:10px;font-size:18px}.pilotbar b{color:#fff}.link{min-height:44px;padding:0 6px;border:0;background:none;color:#ffc58a;font:600 16px "Barlow Semi Condensed",sans-serif;text-decoration:underline;cursor:pointer}
+#menu h3{margin:18px 0 8px;font-size:18px;color:#ffc58a}.tasks{list-style:none;margin:0;padding:0;font-size:16px}.tasks li{display:grid;grid-template-columns:1fr auto;gap:3px 14px;padding:5px 0}.tasks b{font-variant-numeric:tabular-nums;white-space:nowrap}.tasks i{grid-column:1/-1;height:6px;border-radius:2px;background:linear-gradient(var(--coral),var(--coral)) 0/calc(var(--p)*100%) 100% no-repeat,#ffe9cf33}.tasks .done{color:#a6e8b0}.tasks .done i{background:#7be08a}
+#login .big{min-height:48px}#newName{width:190px}#oldCode{width:220px}#loginErr{margin-top:10px;font-weight:700;color:#ffc58a}#codeText{display:block;width:100%;margin-top:10px;border:2px solid var(--cream);border-radius:4px;background:#2a123899;color:#fff;font:14px monospace;user-select:text;-webkit-user-select:text}.out .opts{display:none}
+#earned{list-style:none;margin:0 0 18px;padding:0;font-size:18px;font-weight:700;color:#a6e8b0}
 .touch .pc,html:not(.touch) .mob{display:none}
 @media(max-width:760px) and (orientation:portrait){#menu{background:#2a1238a8}}
 @media(max-height:480px){h1{font-size:52px}#menu p{margin:6px 0 10px;font-size:16px}#menu{justify-content:flex-start}dl{margin:12px 0 6px;font-size:14px;gap:2px 14px}#menu{align-items:flex-start;padding-block:16px}}
@@ -104,17 +109,15 @@ claude-share{--claude-color:#ffe9cf;--claude-height:44px;margin-left:-10px}
 <div id="menu"><div>
   <h1>Skybreaker</h1>
   <div id="hangar">
+    <div class="pilotbar"><span>Pilot</span><b id="who"></b><button class="link" id="signOut">Abmelden</button></div>
     <div id="modeRow"><p>Fünf Minuten Luftkampf. Wer am meisten abschiesst, gewinnt.</p>
-      <div class="jets">
-        <label><input type="radio" name="type" value="pfeil"><b>Pfeil</b><span>schnell, wendig, 3 Raketen, dünn gepanzert</span></label>
-        <label><input type="radio" name="type" value="sturm"><b>Sturm</b><span>ausgeglichen, 4 Raketen</span></label>
-        <label><input type="radio" name="type" value="amboss"><b>Amboss</b><span>träge, 6 Raketen, doppelt so zäh wie der Pfeil</span></label>
-      </div>
-      <div class="pilot"><label>Name<input type="text" id="name" maxlength="12" autocomplete="off" spellcheck="false"></label><div id="colors" role="radiogroup" aria-label="Farbe"></div><input type="color" id="anyColor" aria-label="Eigene Farbe wählen"></div>
+      <div class="jets" id="jets" role="radiogroup" aria-label="Jet"></div><p id="about"></p>
+      <div class="pilot"><div id="colors" role="radiogroup" aria-label="Farbe"></div><input type="color" id="anyColor" aria-label="Eigene Farbe wählen"></div>
       <fieldset><legend>Spielen</legend><div class="seg"><label><input type="radio" name="play" value="solo">Solo</label><label><input type="radio" name="play" value="online">Online</label></div></fieldset>
       <fieldset><legend>Tageszeit</legend><div class="seg"><label><input type="radio" name="time" value="morgen">Morgen</label><label><input type="radio" name="time" value="mittag">Mittag</label><label><input type="radio" name="time" value="abend">Abend</label></div></fieldset>
     </div>
     <div id="solo">
+      <fieldset id="mapRow"><legend>Karte</legend><div class="seg" id="maps"></div></fieldset>
       <fieldset><legend>Gegner</legend><div class="seg"><label><input type="radio" name="diff" value="leicht">Leicht</label><label><input type="radio" name="diff" value="mittel">Mittel</label><label><input type="radio" name="diff" value="schwer">Schwer</label></div></fieldset>
       <fieldset><legend>Anzahl</legend><div class="seg"><label><input type="radio" name="bots" value="1">1</label><label><input type="radio" name="bots" value="3">3</label><label><input type="radio" name="bots" value="5">5</label><label><input type="radio" name="bots" value="7">7</label></div></fieldset>
       <div class="row"><button class="big" id="go">Kampf starten</button><button class="big alt" id="free">Freiflug</button></div>
@@ -124,6 +127,7 @@ claude-share{--claude-color:#ffe9cf;--claude-height:44px;margin-left:-10px}
       <div id="lobby" hidden>
         <div class="code"><span>Raum</span><b id="roomCode"></b><button class="big alt" id="copy">Code kopieren</button></div>
         <ul id="players"></ul>
+        <fieldset><legend>Karte</legend><div class="seg" id="nmaps"></div></fieldset>
         <fieldset><legend>Modus</legend><div class="seg"><label><input type="radio" name="mode" value="ffa">Jeder gegen jeden</label><label><input type="radio" name="mode" value="team">Teams</label></div></fieldset>
         <fieldset><legend>Mit Bots auf</legend><div class="seg"><label><input type="radio" name="fill" value="0">Keine</label><label><input type="radio" name="fill" value="4">4</label><label><input type="radio" name="fill" value="6">6</label><label><input type="radio" name="fill" value="8">8</label></div></fieldset>
         <fieldset><legend>Bots</legend><div class="seg"><label><input type="radio" name="ndiff" value="leicht">Leicht</label><label><input type="radio" name="ndiff" value="mittel">Mittel</label><label><input type="radio" name="ndiff" value="schwer">Schwer</label></div></fieldset>
@@ -131,21 +135,35 @@ claude-share{--claude-color:#ffe9cf;--claude-height:44px;margin-left:-10px}
         <p id="waitNet" hidden></p><p id="via"></p><p class="keep">Lass Skybreaker offen, bis alle da sind. Am Handy: Link verschicken und gleich hierher zurückkommen.</p>
       </div>
     </div>
+    <div id="tasksBox"><h3 id="nextJet"></h3><ul class="tasks" id="nextTasks"></ul>
+      <details><summary>Alle Aufgaben</summary><div id="allTasks"></div></details>
+      <details><summary>Piloten auf ein anderes Gerät mitnehmen</summary><p>Der Code enthält deinen Namen und dein Flugbuch. Füge ihn auf dem anderen Gerät bei der Anmeldung ein.</p><button class="big alt" id="takeCode">Piloten-Code kopieren</button><textarea id="codeText" hidden readonly rows="3" aria-label="Piloten-Code"></textarea></details></div>
+  </div>
+  <div id="login" hidden>
+    <p>Melde dich als Pilot an. Dein Flugbuch, deine Aufgaben und deine Jets werden für dich gespeichert.</p>
+    <div id="known"><h3>Wer fliegt?</h3><div class="row" id="pilots"></div></div>
+    <h3>Neuer Pilot</h3><div class="row join"><input type="text" id="newName" maxlength="12" placeholder="Pilotenname" aria-label="Pilotenname" autocomplete="off" spellcheck="false"><button class="big" id="signUp">Anmelden</button></div>
+    <div id="loginErr" role="alert"></div>
+    <details><summary>Ich habe schon einen Piloten auf einem anderen Gerät</summary><p>Melde dich dort an, tippe unten im Menü auf «Piloten-Code kopieren» und füge den Code hier ein.</p><div class="row join"><input type="text" id="oldCode" placeholder="SKY1…" aria-label="Piloten-Code" autocomplete="off" spellcheck="false"><button class="big alt" id="redeem">Einlösen</button></div></details>
   </div>
   <div id="pauseBox" hidden><p id="pauseHint"></p><div class="row"><button class="big" id="resume">Weiterfliegen</button><button class="big alt" id="quit">Zum Menü</button></div></div>
-  <details><summary>Steuerung und Einstellungen</summary>
+  <details class="opts"><summary>Steuerung und Einstellungen</summary>
   <dl class="pc"><dt>WASD oder Pfeile</dt><dd>lenken: kurz tippen für fein, halten für enge Kurven</dd><dt>Leertaste oder linke Maustaste</dt><dd>Kanone, auf den gelben Kreis zielen</dd><dt>Shift</dt><dd>Nachbrenner</dd><dt>F, Enter oder rechte Maustaste</dt><dd>Rakete nach 1,5 s im Visier</dd><dt>C</dt><dd>Täuschkörper gegen Raketen</dd><dt>X</dt><dd>Bremse</dd><dt>Q / E</dt><dd>Fassrolle nach links / rechts</dd><dt>Esc / M</dt><dd>Pause / Ton</dd></dl>
   <dl class="mob"><dt>Links</dt><dd>Joystick, egal wo du ansetzt</dd><dt>Rechts</dt><dd>Waffen, Nachbrenner, Bremse, Rolle. Auf den gelben Kreis zielen.</dd></dl>
   <div class="set"><label><input type="checkbox" id="invert">Hoch/runter umkehren</label><label class="pc"><input type="checkbox" id="aid">Zielhilfe</label><label>Empfindlichkeit<input type="range" id="sens" min="0.5" max="2" step="0.05" value="1"></label><fieldset><legend>Farblook</legend><div class="seg"><label><input type="radio" name="look" value="aus">Aus</label><label><input type="radio" name="look" value="kino">Kino</label><label><input type="radio" name="look" value="kraftig">Kräftig</label></div></fieldset><label><input type="checkbox" id="blur">Bewegungsunschärfe</label><label><input type="checkbox" id="vol">Volumenwolken (braucht viel Leistung)</label><label><input type="checkbox" id="rays">Lichtstrahlen</label><label><input type="checkbox" id="refl">Umgebung spiegelt sich im Jet (braucht mehr Leistung)</label><label><input type="checkbox" id="fine">Feine Oberflächen (braucht mehr Leistung)</label></div>
   </details>
   <claude-share></claude-share>
 </div></div>
-<div id="end" hidden><div><h2 id="result"></h2><table><thead><tr><th></th><th>Pilot</th><th>Abschüsse</th><th>Verluste</th><th>Treffer</th></tr></thead><tbody id="final"></tbody></table><div class="row"><button class="big" id="again">Nochmal</button><button class="big alt" id="toMenu">Zum Menü</button></div></div></div>
+<div id="end" hidden><div><h2 id="result"></h2><table><thead><tr><th></th><th>Pilot</th><th>Abschüsse</th><th>Verluste</th><th>Treffer</th></tr></thead><tbody id="final"></tbody></table><ul id="earned"></ul><div class="row"><button class="big" id="again">Nochmal</button><button class="big alt" id="toMenu">Zum Menü</button></div></div></div>
 <button id="mute" aria-pressed="false">Ton an</button>
 <div id="turn">Dreh dein Handy ins Querformat.</div>
 <div id="load">Inseln werden gebaut …</div>
 <script type="module">
 // kurz warten, damit der Ladehinweis sichtbar ist
-requestAnimationFrame(() => setTimeout(() => import('./js/main.js').catch(e => { document.getElementById('load').textContent = 'Das Spiel konnte nicht geladen werden. Lade die Seite neu. (' + e.message + ')'; }), 30));
+requestAnimationFrame(() => setTimeout(() => import('./js/main.js').catch(async e => {
+  try { // nach einem Update liegen manchmal alte und neue Dateien gemischt im Speicher: einmal alles frisch holen
+    if (!sessionStorage.skyFresh) { sessionStorage.skyFresh = 1; await Promise.all([location.href.split('#')[0], ...performance.getEntriesByType('resource').map(r => r.name).filter(n => /\/js\/[a-z]+\.js$/.test(n))].map(u => fetch(u, { cache: 'reload' }))); location.reload(); return; }
+  } catch { /* dann die Meldung zeigen */ }
+  document.getElementById('load').textContent = 'Das Spiel konnte nicht geladen werden. Lade die Seite neu. (' + e.message + ')'; }).then(m => { if (m) try { delete sessionStorage.skyFresh; } catch { /* egal */ } }), 30));
 </script>
 </body></html>

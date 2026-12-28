@@ -1,5 +1,7 @@
 // Skybreaker – Hauptschleife, Menü, Anzeige
 import * as THREE from './three.js';
+import { MAPS } from './maps.js';
+import { Pilots, TASKS } from './pilot.js';
 import { buildWorld, ground, terrain, mapImage, SIZE, EDGE } from './world.js';
 import { newJet, step, SPEC } from './flight.js';
 import { Game, W, TYPES } from './combat.js';
@@ -27,7 +29,9 @@ const world = buildWorld(scene, renderer, false), fx = new Particles(scene), win
 
 /* ---------- Einstellungen ---------- */
 const store = { get: () => { try { return JSON.parse(localStorage.skybreaker || '{}'); } catch { return {}; } }, set: v => { try { localStorage.skybreaker = JSON.stringify(v); } catch { /* egal */ } } };
-const pref = Object.assign({ diff: 'mittel', bots: 5, name: 'Pilot', color: 0xff5a3c, type: 'sturm', play: 'solo', muted: false }, store.get().pref); if (!TYPES[pref.type]) pref.type = 'sturm';
+const pref = Object.assign({ diff: 'mittel', bots: 5, name: 'Pilot', color: 0xff5a3c, type: 'sturm', play: 'solo', map: 'inseln', muted: false }, store.get().pref); if (!Object.hasOwn(TYPES, pref.type)) pref.type = 'sturm'; if (!Object.hasOwn(MAPS, pref.map)) pref.map = 'inseln';
+const pilots = new Pilots(); if (pilots.me) { pref.name = pilots.me.name; if (pilots.me.color !== null) pref.color = pilots.me.color; if (pilots.me.type && Object.hasOwn(TYPES, pilots.me.type)) pref.type = pilots.me.type; } if (!pilots.has(pref.type)) pref.type = 'sturm';
+for (const _ of world.stageOf(pref.map)) await new Promise(r => setTimeout(r)); // erste Karte, in Häppchen
 let model = new JetModel(scene, pref.color, pref.type);
 Object.assign(input.opts, store.get().opts); $('invert').checked = input.opts.invert; $('sens').value = input.opts.sens;
 $('fine').checked = pref.fine ?? !input.isTouch; world.setDetail($('fine').checked); const post = new Post(renderer), calm = matchMedia('(prefers-reduced-motion: reduce)').matches; let blurOff = false;
@@ -60,36 +64,79 @@ function tuneQuality(ms) { // zu langsam: weniger Pixel; dauerhaft flüssig: lan
 }
 
 /* ---------- Spielzustand ---------- */
-let mode = 'menu', jet = newJet(1100, 420, 3300, .6), shake = 0, time = 0;
+const menuJet = () => { let y = 0; for (let t = 0; t < 1500; t += 40) y = Math.max(y, ground(1100 - Math.sin(.6) * t, 3300 - Math.cos(.6) * t)); return newJet(1100, Math.max(420, y + 200), 3300, .6); };
+let mode = 'menu', jet = menuJet(), shake = 0, time = 0;
 const camPos = new THREE.Vector3(), camQ = new THREE.Quaternion(), v = new THREE.Vector3(), w = new THREE.Vector3(), m4 = new THREE.Matrix4(); let camBack = 22, fov = 66;
 function snapCamera() { camQ.copy(jet.q); camBack = 22; }
 function setMode(m) {
   mode = m; root.dataset.mode = m; const pause = m === 'pause'; $('menu').hidden = m !== 'menu' && !pause; $('end').hidden = m !== 'end'; $('hud').hidden = m !== 'fly';
-  $('hangar').hidden = pause; $('pauseBox').hidden = !pause; $('quit').textContent = net ? 'Raum verlassen' : 'Zum Menü'; $('pauseHint').textContent = net ? 'Online läuft die Runde weiter.' : ''; if (m === 'menu' || m === 'end') over.clear(); if (m !== 'fly') audio.engine(null, 0);
+  $('hangar').hidden = pause || !pilots.me; if (m === 'menu') drawJets(); $('pauseBox').hidden = !pause; $('quit').textContent = net ? 'Raum verlassen' : 'Zum Menü'; $('pauseHint').textContent = net ? 'Online läuft die Runde weiter.' : ''; if (m === 'menu' || m === 'end') over.clear(); if (m !== 'fly') audio.engine(null, 0);
 }
 let net = null; // Online-Raum, sonst null
 let game = null, me = null, rolling = 0; const models = new Map();
 function clearGame() { for (const [f, m] of models) if (m !== model) m.dispose(); models.clear(); game = me = null; $('feed').textContent = ''; }
 function launchGame(o) {
-  clearGame(); model.clearTrails(); note = ''; over.hurt.length = 0;
+  clearGame(); model.clearTrails(); note = ''; earned = []; pilots.run = 0; over.hurt.length = 0;
   const kick = []; let ready = false; // Ereignisse aus dem Aufbau erst danach verarbeiten
   const g = new Game({ name: pref.name, color: pref.color, type: pref.type, onEvent: (t, e) => ready ? onEvent(t, e) : kick.push([t, e]), assist: .075, ...o });
   game = g; me = g.me; jet = me.jet; ready = true; for (const [t, e] of kick) onEvent(t, e);
   model.visible = true; snapCamera(); $('hud').classList.toggle('peace', !g.combat); $('hud').classList.toggle('teams', g.teams); boardKey = ''; $('mis').replaceChildren(...Array.from({ length: me.maxMissiles }, () => document.createElement('b')));
   $('end').hidden = true; input.capture(); setMode('fly'); return g;
 }
-const newGame = combat => { audio.unlock(); launchGame({ bots: pref.bots, diff: pref.diff, combat }); };
+const newGame = combat => { audio.unlock(); const go = () => launchGame({ bots: pref.bots, diff: pref.diff, combat }); if (world.id === pref.map && !loading) go(); else loadMap(pref.map).then(go); };
 function resume() { save(); audio.unlock(); input.capture(); setMode('fly'); }
-function toMenu() { input.release(); clearGame(); jet = newJet(1100, 420, 3300, .6); model.clearTrails(); model.visible = true; setMode('menu'); }
+function toMenu() { input.release(); clearGame(); jet = menuJet(); model.clearTrails(); model.visible = true; setMode('menu'); }
+
+/* ---------- Karte wechseln ---------- */
+let loading = null, wanted = pref.map;
+function loadMap(id) {
+  wanted = id; if (loading || world.id === id) return loading || Promise.resolve();
+  if (mode !== 'menu') toMenu(); $('load').hidden = false;
+  const next = new MessageChannel(), rest = () => new Promise(r => { next.port1.onmessage = r; next.port2.postMessage(0); }); // läuft auch im Hintergrund weiter
+  return loading = (async () => {
+    while (world.id !== wanted) { $('load').textContent = `Karte «${MAPS[wanted].name}» wird gebaut …`; await new Promise(r => setTimeout(r, 40)); for (const _ of world.stageOf(wanted)) await rest(); }
+    map = mapImage(); jet = menuJet(); snapCamera(); model.clearTrails(); $('load').hidden = true; loading = null; next.port1.close(); lobbyKey = '';
+  })();
+}
+for (const [name, set] of [['map', id => { pref.map = id; save(); loadMap(id); }], ['nmap', id => { if (net?.isHost && !loading) { net.cfg = { ...net.cfg, map: id }; loadMap(id); } }]]) {
+  $(name + 's').replaceChildren(...Object.entries(MAPS).map(([id, m]) => { const l = document.createElement('label'), r = document.createElement('input'); r.type = 'radio'; r.name = name; r.value = id; r.checked = id === pref.map; r.onchange = () => set(id); l.append(r, m.name); return l; }));
+}
 
 /* ---------- Pilot: Name, Jet, Farbe ---------- */
 function paintJet() { if (model.type !== pref.type) { model.dispose(); model = new JetModel(scene, pref.color, pref.type); } model.setColor(pref.color); }
-$('name').value = pref.name; $('name').oninput = () => { pref.name = $('name').value.trim().slice(0, 12) || 'Pilot'; save(); };
 const COLORS = [0xff5a3c, 0xffc83d, 0x59d67a, 0x3fb7ff, 0x5a6cff, 0xb77bff, 0xff7ac0, 0xf4f1ee, 0x2f2a3c];
 $('colors').replaceChildren(...COLORS.map((c, i) => { const l = document.createElement('label'), r = document.createElement('input'); r.type = 'radio'; r.name = 'color'; r.checked = pref.color === c; r.ariaLabel = ['Rot', 'Gelb', 'Grün', 'Hellblau', 'Blau', 'Violett', 'Pink', 'Weiss', 'Schwarz'][i]; l.style.background = '#' + c.toString(16).padStart(6, '0'); r.onchange = () => setColor(c); l.append(r); return l; }));
 const hex = c => '#' + c.toString(16).padStart(6, '0'); $('anyColor').value = hex(pref.color); $('anyColor').oninput = () => setColor(parseInt($('anyColor').value.slice(1), 16));
-function setColor(c) { pref.color = c; $('anyColor').value = hex(c); [...$('colors').children].forEach((l, i) => { l.firstChild.checked = COLORS[i] === c; }); paintJet(); save(); }
-for (const e of document.querySelectorAll('[name=type]')) { e.checked = e.value === pref.type; e.onchange = () => { pref.type = e.value; paintJet(); save(); audio.unlock(); audio.play('click'); }; }
+function setColor(c) { pref.color = c; if (pilots.me) { pilots.me.color = c; pilots.save(); } $('anyColor').value = hex(c); [...$('colors').children].forEach((l, i) => { l.firstChild.checked = COLORS[i] === c; }); paintJet(); save(); }
+const ABOUT = { pfeil: 'schnell, wendig, dünn gepanzert', sturm: 'ausgeglichen', amboss: 'träge, sehr zäh', wespe: 'schneller und zäher als der Pfeil', taifun: 'in allem besser als der Sturm', koloss: 'fliegende Festung', blitz: 'der Beste: schnell, wendig, zäh' };
+function pickJet(t) { pref.type = t; pilots.me.type = t; pilots.save(); paintJet(); save(); drawJets(); }
+const bar = q => { const li = document.createElement('li'), t = document.createElement('span'), n = document.createElement('b'), i = document.createElement('i'); if (q.done) li.className = 'done'; t.textContent = q.text; n.textContent = q.done ? 'geschafft' : `${q.now} / ${q.goal}${q.unit ? ' ' + q.unit : ''}`; i.style.setProperty('--p', q.now / q.goal); li.append(t, n, i); return li; };
+function drawJets() {
+  if (!pilots.me) return;
+  $('jets').replaceChildren(...Object.keys(TYPES).map(t => {
+    const l = document.createElement('label'), r = document.createElement('input'), b = document.createElement('b'), d = document.createElement('span'), own = pilots.has(t); r.type = 'radio'; r.name = 'type'; r.value = t; r.checked = t === pref.type; r.disabled = !own; r.onchange = () => { pickJet(t); audio.unlock(); audio.play('click'); };
+    b.textContent = TYPES[t].name; d.textContent = own ? `${TYPES[t].missiles} Raketen` : `Aufgaben ${pilots.progress(t).filter(q => q.done).length}/3`; l.title = ABOUT[t]; if (!own) l.className = 'shut'; l.append(r, b, d); return l; }));
+  $('about').textContent = `${TYPES[pref.type].name}: ${ABOUT[pref.type]}.`;
+  const n = pilots.next; $('nextJet').textContent = n ? `Aufgaben für den Jet «${TYPES[n].name}»` : 'Alle Jets freigeschaltet'; $('nextTasks').replaceChildren(...(n ? pilots.progress(n).map(bar) : []));
+  $('allTasks').replaceChildren(...Object.keys(TASKS).filter(t => t !== n).flatMap(t => { const h = document.createElement('h3'), u = document.createElement('ul'); h.textContent = `${TYPES[t].name}${pilots.has(t) ? ', freigeschaltet' : ''}`; u.className = 'tasks'; u.append(...pilots.progress(t).map(bar)); return [h, u]; }));
+}
+
+/* ---------- Anmelden ---------- */
+const loginErr = t => { $('loginErr').textContent = t || ''; };
+function showPilot() {
+  const p = pilots.me; $('login').hidden = !!p; $('hangar').hidden = !p || mode === 'pause'; root.classList.toggle('out', !p);
+  if (p) { $('who').textContent = p.name; pref.name = p.name; if (p.color !== null && p.color !== pref.color) setColor(p.color); if (p.type && Object.hasOwn(TYPES, p.type)) pref.type = p.type; if (!pilots.has(pref.type)) pref.type = 'sturm'; paintJet(); save(); drawJets(); return; }
+  $('pilots').replaceChildren(...pilots.list.map(q => { const b = document.createElement('button'); b.className = 'big alt'; b.textContent = q.name; b.onclick = () => { pilots.enter(q.id); showPilot(); }; return b; })); $('known').hidden = !pilots.list.length; if (!pilots.list.length && pref.name !== 'Pilot') $('newName').value = pref.name;
+}
+const signIn = f => { try { f(); loginErr(''); $('newName').value = $('oldCode').value = ''; audio.unlock(); showPilot(); } catch (e) { loginErr(e.message); } };
+$('signUp').onclick = () => signIn(() => pilots.create($('newName').value)); $('newName').onkeydown = e => { if (e.key === 'Enter') $('signUp').click(); };
+$('redeem').onclick = () => signIn(() => pilots.redeem($('oldCode').value)); $('signOut').onclick = () => { if (!net) { pilots.leave(); showPilot(); } };
+$('takeCode').onclick = async () => { const c = pilots.code(); try { await navigator.clipboard.writeText(c); $('takeCode').textContent = 'Kopiert'; } catch { $('codeText').hidden = false; $('codeText').value = c; $('codeText').select(); $('takeCode').textContent = 'Bitte selbst kopieren'; } setTimeout(() => $('takeCode').textContent = 'Piloten-Code kopieren', 2500); };
+
+/* ---------- Flugbuch und Aufgaben ---------- */
+let earned = [];
+function logbook(change) { for (const x of pilots.note(change)) { const t = x.jet ? `Neuer Jet: ${TYPES[x.jet].name}!` : `Aufgabe geschafft: ${x.text}`; earned.push(t); say(t, 4); audio.play('kill'); } }
+setInterval(() => { if (pilots.dirty) pilots.save(); }, 5000); addEventListener('pagehide', () => pilots.dirty && pilots.save());
 for (const e of document.querySelectorAll('[name=play]')) { e.checked = e.value === pref.play; e.onchange = () => { pref.play = e.value; save(); showPlay(); }; }
 function showPlay() { $('solo').hidden = pref.play !== 'solo'; $('online').hidden = pref.play !== 'online'; }
 
@@ -98,24 +145,24 @@ let busy = false, lobbyKey = '';
 const fail = t => { $('netErr').textContent = t || ''; };
 const keepRoom = s => { try { if (s && !onClaude()) sessionStorage.setItem('sky-room', JSON.stringify({ code: s.code, host: s.isHost, t: Date.now() })); else sessionStorage.removeItem('sky-room'); } catch { /* ohne Speicher geht es auch */ } };
 async function openRoom(code, back) {
-  if (busy) return; busy = true; audio.unlock(); fail(''); $('create').disabled = $('join').disabled = true; $('netErr').textContent = code ? 'Raum wird gesucht …' : 'Raum wird erstellt …';
-  const s = new Session(pref, { round: c => launchGame({ id: s.uid, team: s.team, teams: c.mode === 'team', bots: 0 }), lobby: () => s === net && drawLobby(), note: t => { if (mode === 'fly') say(t, 2.5); }, wait: () => { if (busy) fail('Der Host antwortet noch nicht. Er muss Skybreaker offen auf dem Bildschirm haben. Ich versuche es weiter …'); } });
-  try { if (back) { net = s; await s.restore(code); } else if (code) { net = s; await s.join(code); } else { await s.create(); net = s; } fail(''); keepRoom(s); } catch (e) { s.leave(); if (net === s) net = null; if (mode === 'fly') toMenu(); fail(e.message); }
+  if (busy || !pilots.me) return; busy = true; audio.unlock(); fail(''); $('create').disabled = $('join').disabled = true; $('netErr').textContent = code ? 'Raum wird gesucht …' : 'Raum wird erstellt …';
+  const s = new Session(pref, { map: id => { if (world.id === id && !loading) return true; loadMap(id); return false; }, round: c => launchGame({ id: s.uid, team: s.team, teams: c.mode === 'team', bots: 0 }), lobby: () => s === net && drawLobby(), note: t => { if (mode === 'fly') say(t, 2.5); }, wait: () => { if (busy) fail('Der Host antwortet noch nicht. Er muss Skybreaker offen auf dem Bildschirm haben. Ich versuche es weiter …'); } });
+  s.cfg.map = world.id || pref.map; try { if (back) { net = s; await s.restore(code); } else if (code) { net = s; await s.join(code); } else { await s.create(); net = s; } fail(''); keepRoom(s); } catch (e) { s.leave(); if (net === s) net = null; if (mode === 'fly') toMenu(); fail(e.message); }
   busy = false; $('create').disabled = $('join').disabled = false; lobbyKey = ''; drawLobby();
 }
-function leaveRoom() { keepRoom(null); net?.leave(); net = null; lobbyKey = ''; drawLobby(); toMenu(); }
+function leaveRoom() { keepRoom(null); net?.leave(); net = null; lobbyKey = ''; drawLobby(); toMenu(); loadMap(pref.map); }
 $('create').onclick = () => openRoom(null); $('join').onclick = () => { const c = $('code').value.toUpperCase().replace(/[^A-Z0-9]/g, ''); if (c.length !== 4) return fail('Der Code hat vier Zeichen.'); openRoom(c); };
 $('code').onkeydown = e => { if (e.key === 'Enter') $('join').click(); }; $('leave').onclick = leaveRoom;
 $('copy').onclick = async () => { const link = onClaude() ? net.code : location.href.split('#')[0] + '#' + net.code; try { await navigator.clipboard.writeText(link); $('copy').textContent = 'Kopiert'; } catch { $('copy').textContent = 'Bitte abtippen'; } setTimeout(() => $('copy').textContent = copyText(), 1800); };
 const copyText = () => onClaude() ? 'Code kopieren' : 'Link kopieren'; $('copy').textContent = copyText();
 $('swap').onclick = () => { net.team = 1 - net.team; if (me) me.team = net.team; };
-$('startNet').onclick = () => { audio.unlock(); net.startRound(); };
+$('startNet').onclick = () => { if (loading) return; audio.unlock(); net.startRound(); };
 for (const k of ['mode', 'fill', 'ndiff']) for (const e of document.querySelectorAll(`[name=${k}]`)) e.onchange = () => { if (net?.isHost) net.cfg = { ...net.cfg, [k === 'ndiff' ? 'diff' : k]: k === 'fill' ? +e.value : e.value }; };
 function drawLobby() {
-  const c = net?.cfg, list = net ? net.roster() : [], key = net && !busy ? JSON.stringify([list, c.mode, c.fill, c.diff, c.ph, net.isHost, net.trouble, net.link?.via]) : 'aus' + busy; if (key === lobbyKey) return; lobbyKey = key;
-  const inRoom = !!net && !busy; $('gate').hidden = inRoom; $('lobby').hidden = !inRoom; $('modeRow').hidden = inRoom; if (!inRoom) return;
+  const c = net?.cfg, list = net ? net.roster() : [], key = net && !busy ? JSON.stringify([list, c.mode, c.fill, c.diff, c.ph, c.map, net.isHost, net.trouble, net.link?.via]) : 'aus' + busy; if (key === lobbyKey) return; lobbyKey = key;
+  const inRoom = !!net && !busy; $('gate').hidden = inRoom; $('lobby').hidden = !inRoom; $('modeRow').hidden = $('tasksBox').hidden = $('mapRow').hidden = $('signOut').hidden = inRoom; if (!inRoom) return;
   $('roomCode').textContent = net.code; $('players').replaceChildren(...list.map(p => { const li = document.createElement('li'), dot = document.createElement('i'); dot.style.background = hex(p.color); li.append(dot, `${p.name}${p.me ? ' (du)' : ''}, ${TYPES[p.type].name}${c.mode === 'team' ? ', Team ' + TEAM[p.team] : ''}${p.host ? ', Host' : ''}${p.away ? ', gerade weg' : ''}`); return li; }));
-  for (const [k, v] of [['mode', c.mode], ['fill', c.fill], ['ndiff', c.diff]]) for (const e of document.querySelectorAll(`[name=${k}]`)) { e.checked = e.value === String(v); e.disabled = !net.isHost; }
+  for (const [k, v] of [['mode', c.mode], ['fill', c.fill], ['ndiff', c.diff], ['nmap', c.map]]) for (const e of document.querySelectorAll(`[name=${k}]`)) { e.checked = e.value === String(v); e.disabled = !net.isHost || k === 'nmap' && c.ph === 'play'; }
   $('swap').hidden = c.mode !== 'team' || c.ph === 'play'; $('swap').textContent = `Zu Team ${TEAM[1 - net.team]} wechseln`; $('startNet').hidden = !net.isHost; $('waitNet').hidden = net.isHost; $('waitNet').textContent = net.trouble ? 'Verbindung unterbrochen, wird wiederhergestellt …' : 'Der Host startet die Runde.';
   $('again').hidden = !net.isHost; $('via').textContent = net.link?.via || '';
 }
@@ -154,6 +201,11 @@ function onEvent(type, e) {
   if (type === 'shot') e.f === me ? audio.play('gun') : sound('gun', e.pos); else if (type === 'missile') e.f === me ? audio.play('missile') : sound('missile', e.f.jet.pos); else if (type === 'flare') e.f === me ? audio.play('flare') : sound('flare', e.f.jet.pos);
   else if (type === 'boom') sound('boom', e.pos); else if (type === 'kill') { e.to === me ? audio.play('boom') : sound('boom', e.to.jet.pos); if (e.by === me && e.to !== me) audio.play('kill'); } else if (type === 'end') audio.play('end'); else if (type === 'spawn' && e.f === me) audio.play('spawn');
   else if (type === 'hit') { if (e.by === me && e.to !== me) audio.play('hit'); if (e.to === me) audio.play('hurt'); }
+  if (game?.combat && me) { // Flugbuch
+    if (type === 'kill' && e.to === me) pilots.run = 0;
+    else if (type === 'kill' && e.by === me) { const run = ++pilots.run; logbook(s => { s.kills++; if (e.how === 'rakete') s.rockets++; if (world.id === 'stadt') s.city++; s.streak = Math.max(s.streak, run); }); }
+    else if (type === 'fooled') logbook(s => { s.fooled++; });
+  }
   if (type === 'spawn') { const m = models.get(e.f); if (m) { m.clearTrails(); m.visible = true; } if (e.f === me) { jet = me.jet; snapCamera(); shake = 0; } }
   else if (type === 'shot') { if (e.f === me) shake = Math.max(shake, .05); fx.emit(e.pos, e.f.jet.vel, { life: .05, size: 1.1, end: .3, color: 0xfff0b0 }); }
   else if (type === 'spark') for (let i = 0; i < 4; i++) { w.set(Math.random() - .5, Math.random() - .5, Math.random() - .5).multiplyScalar(70).add(e.vel); v.set(Math.random() - .5, Math.random() - .5, Math.random() - .5).multiplyScalar(7).add(e.pos); fx.emit(v, w, { life: .25 + Math.random() * .2, size: 1.3, end: .1, color: i % 2 ? 0xffe08a : 0xff8a3c }); }
@@ -173,11 +225,14 @@ function table(el, list) { el.replaceChildren(...list.map(([f, pos, full]) => { 
 function finish() {
   input.release(); const r = game.rank(), p = r.indexOf(me) + 1, top = r.filter(f => f.kills === r[0].kills).length;
   const t0 = game.teamKills(0), t1 = game.teamKills(1);
+  const won = me.kills > 0 && (game.teams ? me.team === (t0 > t1 ? 0 : 1) && t0 !== t1 : p === 1 && (top === 1 || r[1].deaths !== me.deaths)), bots = r.filter(f => f.isBot).length, hard = (net ? net.cfg.diff : pref.diff) === 'schwer' && bots >= 3;
+  logbook(s => { s.rounds++; if (!s.maps.includes(world.id)) s.maps.push(world.id); if (won) { s.wins++; if (hard) s.hard++; } }); pilots.save();
+  $('earned').replaceChildren(...earned.map(t => { const li = document.createElement('li'); li.textContent = t; return li; })); earned = [];
   $('result').textContent = game.teams ? (t0 === t1 ? `Unentschieden, ${t0} : ${t1}` : `Team ${TEAM[t0 > t1 ? 0 : 1]} gewinnt ${Math.max(t0, t1)} : ${Math.min(t0, t1)}`) : p === 1 ? (top > 1 && r[1].deaths === me.deaths ? 'Unentschieden an der Spitze' : 'Sieg!') : `Platz ${p} von ${r.length}`; table($('final'), r.map((f, i) => [f, i + 1, true])); $('toMenu').textContent = net ? 'Zur Lobby' : 'Zum Menü'; $('again').textContent = net ? 'Nächste Runde' : 'Nochmal'; $('again').hidden = !!net && !net.isHost; setMode('end');
 }
 
 /* ---------- Anzeige ---------- */
-const map = mapImage(), radar = $('radar'), rg = radar.getContext('2d'), RS = 168; radar.width = radar.height = RS * 2;
+let map = mapImage(); const radar = $('radar'), rg = radar.getContext('2d'), RS = 168; radar.width = radar.height = RS * 2;
 function drawRadar() {
   const c = RS, range = 1700, k = c / range; f0.set(0, 0, -1).applyQuaternion(jet.q); const hd = Math.atan2(f0.x, -f0.z);
   rg.setTransform(1, 0, 0, 1, 0, 0); rg.clearRect(0, 0, c * 2, c * 2); rg.save(); rg.beginPath(); rg.arc(c, c, c - 3, 0, 7); rg.clip();
@@ -228,12 +283,14 @@ function menuPilot() { // Jet kreist hinter dem Menü über dem Meer
   let top = 0; for (let t = 0; t < 5; t += .5) top = Math.max(top, ground(jet.pos.x + jet.vel.x * t, jet.pos.z + jet.vel.z * t));
   f0.set(0, 0, -1).applyQuaternion(jet.q); return { x: .22, y: Math.max(-.4, Math.min(.6, (top + 190 - jet.pos.y) / 160 - f0.y * 2)), sx: 0, sy: 0 };
 }
+let lowM = 0;
 function tick(dt) {
   time += dt; let inp = { x: 0, y: 0, sx: 0, sy: 0 };
-  if (mode === 'menu') { inp = menuPilot(); const n = Math.max(1, Math.ceil(dt * 90)); for (let i = 0; i < n; i++) step(jet, inp, dt / n); if (jet.crashed) jet = newJet(1100, 420, 3300, .6); model.update(jet, time, dt, camera.position); }
+  if (mode === 'menu') { inp = menuPilot(); const n = Math.max(1, Math.ceil(dt * 90)); for (let i = 0; i < n; i++) step(jet, inp, dt / n); if (jet.crashed) jet = menuJet(); model.update(jet, time, dt, camera.position); }
   else if (mode === 'fly' || mode === 'pause' && net) {
     if (mode === 'fly') { inp = input.read(dt); if (!input.isTouch && $('aid').checked) help(game, me, inp); } else if (jet.warn) inp.y = 1; net?.apply(dt); const n = Math.ceil(dt * 40); for (let i = 0; i < n && !game.over; i++) { game.step(dt / n, inp); inp.missile = inp.flare = false; }
     jet = me.jet;
+    if (mode === 'fly' && !me.dead && jet.pos.y - Math.max(0, ground(jet.pos.x, jet.pos.z)) < 40) { lowM += jet.speed * dt; if (lowM > 250) { const m = lowM; lowM = 0; logbook(s => { s.low += m; }); } } // Tiefflug
   }
   if (game) for (const f of game.fighters) {
     const m = models.get(f), j = f.jet; if (!m || !j) continue; if (!f.dead) m.visible = !(f.protect > 0 && Math.sin(time * 28) > .6);
@@ -275,11 +332,11 @@ function updateCamera(dt) {
 function draw(dt) { world.prepare(camera, jet.pos); const fly = mode === 'fly' && !me.dead; post.render(scene, camera, jet.vel, fly ? jet.speed : 0, mode === 'pause' && !net ? 0 : dt, world.clouds); }
 let prev = 0;
 function frame(now) {
-  requestAnimationFrame(frame); const ms = now - prev; prev = now; if (ms > 400) return;
+  requestAnimationFrame(frame); const ms = now - prev; prev = now; if (ms > 400 || loading) return;
   if ((mode !== 'pause' || net) && mode !== 'end') { tick(Math.min(.05, ms / 1000)); tuneQuality(ms); }
   fpsN++; if (now - fpsT > 1000) { put($('fps'), Math.round(fpsN * 1000 / (now - fpsT)) + ' FPS'); fpsN = 0; fpsT = now; }
   draw(Math.min(.1, ms / 1000));
 }
-snapCamera(); setMode('menu'); $('load').hidden = true;
+snapCamera(); setMode('menu'); showPilot(); $('load').hidden = true;
 if (!window.SKY_TEST) requestAnimationFrame(frame);
-window.skybreaker = { get jet() { return jet; }, get mode() { return mode; }, get game() { return game; }, get net() { return net; }, get me() { return me; }, openRoom, tick, newGame, toMenu, audio, scene, camera, renderer, input, post, draw, render: () => draw(1 / 60) };
+window.skybreaker = { pilots, world, loadMap, showPilot, get loading() { return !!loading; }, get jet() { return jet; }, get mode() { return mode; }, get game() { return game; }, get net() { return net; }, get me() { return me; }, openRoom, tick, newGame, toMenu, audio, scene, camera, renderer, input, post, draw, render: () => draw(1 / 60) };
