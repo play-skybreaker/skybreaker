@@ -15,12 +15,13 @@ export const MAPS = {
     arches: [[0, 0.30], [0, 0.66], [1, 0.62], [2, 0.55], [3, 0.42], [4, 0.55], [5, 0.50]],
     sites: [[-470, 3290, 1.15, 41], [2010, 520, .8, 7], [3790, -300, .7, 19], [-3270, 640, .55, 5]],
   },
-  // Vier Stadtviertel auf einer flachen Insel, getrennt durch zwei Kanäle
+  // Nur Stadt: vier Viertel, die sich in alle Richtungen wiederholen. Kanäle und Alleen sind breit genug zum Durchfliegen.
+  // wrap: Abstand, nach dem sich die Stadt wiederholt. fill: so weit von der Mitte stehen Häuser. edge/ceil: Fluggebiet.
   stadt: {
-    name: 'Stadt', grid: 38, spawn: 2500, trees: 1500, snow: 400, square: true, tall: 1.75, reach: 760,
-    isles: [[0, 0, 2450, 0], [-3300, -2300, 1050, 420], [3350, 2250, 1000, 380], [3300, -2500, 700, 260], [-3350, 2500, 620, 240]],
-    canyons: [{ w: 34, p: [[-2700, 40], [-1300, -20], [0, 0], [1300, 30], [2700, -40]] }, { w: 34, p: [[30, -2700], [-20, -1300], [0, 0], [20, 1300], [-30, 2700]] }],
-    arches: [], sites: [[-605, -605, 1.25, 12], [605, -605, 1.1, 23], [-605, 605, 1, 34], [605, 605, 1.15, 45]],
+    name: 'Stadt', grid: 38, spawn: 1500, trees: 0, snow: 400, square: true, tall: 1.75, reach: 760, wrap: 2160, canal: 20, fill: 3100, edge: 1950, ceil: 340,
+    isles: [[0, 0, 4100, 0]], canyons: [], arches: [],
+    sites: [[-540, -540, 1.25, 12], [540, -540, 1.1, 23], [-540, 540, 1, 34], [540, 540, 1.15, 45]],
+    pal: { sand: [0x9a938c, 0xb8b0a6], scree: [0x7f7b78, 0xa09a93], earth: [0x6f6a62, 0x928a7e], rock: [0x77737a, 0xa39d9c], band: [0xb3aca6, 0x5a5660] },
   },
   // Tafelberge mit einem Netz aus Schluchten
   wueste: {

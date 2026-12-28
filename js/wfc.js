@@ -13,13 +13,17 @@ const PASS = [0, 1, 2, 3].map(s => TILES.map(a => TILES.reduce((m, b, i) => FITS
 const roads = new Set(['gerade', 'kurve', 't', 'kreuz', 'ende']), EMPTY = 1;
 
 /** build(i,j): darf hier gebaut werden? core(i,j): 0 Rand bis 1 Zentrum. Liefert je Feld eine Kachel. */
-export function collapse(rand, build, core) {
+export function collapse(rand, build, core, avenue = false) {
   const n = GRID, W = new Int32Array(n * n), weight = (k, d) => ({ frei: .12, gerade: 5, kurve: .55, t: .8, kreuz: .5, ende: .03, park: .35 + .3 * (1 - d), haus: 2.6 * Math.max(.02, 1 - d * 1.7), block: 2.4 * (.25 + d), turm: 7 * d * d * d })[k];
   for (let attempt = 0; attempt < 60; attempt++) {
     W.fill(ALL); const stack = []; let ok = true;
     const cut = (c, m) => { const v = W[c] & m; if (v === W[c]) return; W[c] = v; if (!v) ok = false; else stack.push(c); };
     const spread = () => { while (stack.length && ok) { const c = stack.pop(), i = c % n, j = c / n | 0; for (let s = 0; s < 4; s++) { const x = i + DX[s], z = j + DZ[s]; if (x < 0 || z < 0 || x >= n || z >= n) continue; let m = 0; for (let t = 0; t < TILES.length; t++) if (W[c] >> t & 1) m |= PASS[s][t]; cut(z * n + x, m); } } };
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) if (!i || !j || i === n - 1 || j === n - 1 || !build(i, j)) cut(j * n + i, EMPTY);
+    if (avenue) { // eine Allee längs, eine quer: Strasse durchgehend, daneben nur Park oder Querstrassen
+      const m = n >> 1, set = f => TILES.reduce((a, t, i) => f(t) ? a | 1 << i : a, 0), ns = set(t => t.edge[0] === 'r' && t.edge[2] === 'r'), ew = set(t => t.edge[1] === 'r' && t.edge[3] === 'r'), side = set(t => t.kind === 'park' || roads.has(t.kind));
+      for (let i = 3; i < n - 3; i++) { cut(i * n + m, ns); cut(m * n + i, ew); if (Math.abs(i - m) > 1) for (const o of [-1, 1]) { cut(i * n + m + o, side); cut((m + o) * n + i, side); } }
+    }
     spread(); const mid = (n >> 1) * n + (n >> 1), cross = TILES.findIndex(t => t.kind === 'kreuz'); if (ok && W[mid] >> cross & 1) { cut(mid, 1 << cross); spread(); }
     while (ok) {
       let best = -1, low = 1e9; for (let c = 0; c < n * n; c++) { const v = W[c]; if (!(v & v - 1)) continue; let k = 0; for (let x = v; x; x &= x - 1) k++; const e = k + rand() * .5; if (e < low) { low = e; best = c; } }

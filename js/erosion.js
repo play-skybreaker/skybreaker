@@ -9,7 +9,7 @@ export function erode(H, V, { drops = 120000, seed = 1234567, floor = 10, cap = 
   for (let i = 0; i < n; i++) { h[i] = Math.round(H[i] * 64) / 64 / UNIT; if (H[i] > 40) start.push(i); }
   // Pinsel: Abtrag verteilt sich auf die Nachbarn, sonst entstehen Nadellöcher
   const brush = []; let sum = 0; for (let y = -2; y <= 2; y++) for (let x = -2; x <= 2; x++) { const w = size - Math.sqrt(x * x + y * y); if (w > 0) { brush.push([y * V + x, w]); sum += w; } } for (const b of brush) b[1] /= sum;
-  for (let d = 0; d < drops; d++) {
+  for (let d = 0; d < drops && start.length; d++) { // flache Karten haben keine Hänge
     const c = start[Math.floor(rnd() * start.length)]; let x = c % V + rnd(), y = Math.floor(c / V) + rnd(), dx = 0, dy = 0, speed = 1, water = 1, load = 0;
     for (let k = 0; k < 64; k++) {
       const ix = Math.floor(x), iy = Math.floor(y); if (ix < 3 || iy < 3 || ix > V - 5 || iy > V - 5) break;

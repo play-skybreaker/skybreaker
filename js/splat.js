@@ -61,7 +61,7 @@ export const LIGHT = 1.7;
 let tex;
 export const streetU = { value: null }, townU = { value: null }; // Strassenkarte und Mittelpunkte der Städte (city.js)
 export const shadeU = { value: new THREE.Color() }; // Farbton im Schlagschatten
-export function splatMaterial(detail, maps, V, CELL, SIZE, id = '', own = {}) {
+export function splatMaterial(detail, maps, V, CELL, SIZE, id = '', own = {}, wrap = 0) {
   const P = { ...PAL, ...own }, C = (k, t) => `mix(${v3(P[k][0])}, ${v3(P[k][1])}, ${t})`;
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: .9, metalness: 0, envMapIntensity: 1.05 });
   m.onBeforeCompile = s => {
@@ -109,7 +109,7 @@ export function splatMaterial(detail, maps, V, CELL, SIZE, id = '', own = {}) {
         float shore = smoothstep(6.5, 1.5, vW.y + (hh - .5) * 2.), wet = max(shore, B.y * smoothstep(.75, .35, hh * .6 + .2)); // Nässe sammelt sich in Vertiefungen
         c *= 1. - wet * .38; gR = mix(gR, .34, wet * .8); c = mix(c, ${v3(0x3f6f86)}, smoothstep(.45, .95, B.y) * .6); c = mix(c, ${v3(0x3c6f78)}, smoothstep(1., -3., vW.y));
         // Strassen, Höfe und Gebäudeschatten
-        float dim = B4.w; for (int i = 0; i < 4; i++) { vec2 q = vW.xz - townU[i]; if (max(abs(q.x), abs(q.y)) < ${(HALF - 1).toFixed(1)}) {
+        float dim = B4.w; for (int i = 0; i < 4; i++) { vec2 q = vW.xz - townU[i]; ${wrap ? `q -= ${wrap.toFixed(1)} * floor(q / ${wrap.toFixed(1)} + .5);` : ''} if (max(abs(q.x), abs(q.y)) < ${(HALF - 1).toFixed(1)}) {
           vec4 t = textureGrad(streetU, (q / ${(HALF * 2).toFixed(1)} + .5 + vec2(i & 1, i >> 1)) * .5, dFdx(vW.xz) / ${(HALF * 4).toFixed(1)}, dFdy(vW.xz) / ${(HALF * 4).toFixed(1)}); float wear = .82 + mid * .36, m = max(t.r, t.b);
           c = mix(c, vec3(.42, .38, .35) * wear, t.b * .9); c = mix(c, vec3(.075, .075, .085) * wear * 1.15, t.r); c = mix(c, vec3(.80, .74, .60), t.g * .85); gR = mix(gR, .82, m); gN *= 1. - m * .85; dim = max(dim, t.a * .95); } }
         diffuseColor.rgb *= c * mix(vec3(1.), shadeU, dim * .75) * vColor.rgb * ${LIGHT.toFixed(2)}; }`)
