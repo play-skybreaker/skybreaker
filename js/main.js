@@ -13,6 +13,7 @@ import { JetModel } from './jet.js';
 import { MACH1 } from './cone.js';
 import { Particles, Wind } from './fx.js';
 import * as input from './input.js';
+import { help } from './aim.js';
 import { available, onClaude } from './net.js';
 const TEAM = ['Rot', 'Blau'];
 
@@ -34,6 +35,7 @@ post.blur = $('blur').checked = pref.blur ?? !(input.isTouch || calm); $('blur')
 post.set(pref.look ?? (input.isTouch ? 'aus' : 'kraftig')); for (const e of document.querySelectorAll('[name=look]')) { e.checked = e.value === post.look; e.onchange = () => { pref.look = e.value; post.set(e.value); save(); }; }
 if (!TIMES[pref.time]) pref.time = 'abend'; world.setTime(pref.time); for (const e of document.querySelectorAll('[name=time]')) { e.checked = e.value === pref.time; e.onchange = () => { pref.time = e.value; world.setTime(e.value); save(); }; }
 post.rays.on = $('rays').checked = pref.rays ?? !input.isTouch; let raysOff = false; $('rays').onchange = () => { post.rays.on = pref.rays = $('rays').checked; raysOff = false; save(); };
+$('aid').checked = pref.aid ?? true; $('aid').onchange = () => { pref.aid = $('aid').checked; save(); };
 $('refl').checked = pref.refl ?? !input.isTouch; world.setProbe($('refl').checked); let reflOff = false; $('refl').onchange = () => { pref.refl = $('refl').checked; reflOff = false; world.setProbe(pref.refl); save(); };
 $('vol').checked = pref.vol ?? !input.isTouch; world.setClouds($('vol').checked); let fineOff = false, volOff = false; // Handy: standardmässig aus
 $('vol').onchange = () => { pref.vol = $('vol').checked; volOff = false; world.setClouds(pref.vol); save(); };
@@ -71,7 +73,7 @@ function clearGame() { for (const [f, m] of models) if (m !== model) m.dispose()
 function launchGame(o) {
   clearGame(); model.clearTrails(); note = ''; over.hurt.length = 0;
   const kick = []; let ready = false; // Ereignisse aus dem Aufbau erst danach verarbeiten
-  const g = new Game({ name: pref.name, color: pref.color, type: pref.type, onEvent: (t, e) => ready ? onEvent(t, e) : kick.push([t, e]), assist: input.isTouch ? .075 : .045, ...o });
+  const g = new Game({ name: pref.name, color: pref.color, type: pref.type, onEvent: (t, e) => ready ? onEvent(t, e) : kick.push([t, e]), assist: .075, ...o });
   game = g; me = g.me; jet = me.jet; ready = true; for (const [t, e] of kick) onEvent(t, e);
   model.visible = true; snapCamera(); $('hud').classList.toggle('peace', !g.combat); $('hud').classList.toggle('teams', g.teams); boardKey = ''; $('mis').replaceChildren(...Array.from({ length: me.maxMissiles }, () => document.createElement('b')));
   $('end').hidden = true; input.capture(); setMode('fly'); return g;
@@ -125,8 +127,7 @@ $('again').onclick = () => net ? $('startNet').click() : newGame(true); $('toMen
 const drawMute = () => { $('mute').setAttribute('aria-pressed', audio.isMuted()); $('mute').textContent = audio.isMuted() ? 'Ton aus' : 'Ton an'; };
 const toggleMute = () => { audio.unlock(); audio.setMuted(!audio.isMuted()); pref.muted = audio.isMuted(); save(); drawMute(); }; $('mute').onclick = e => { toggleMute(); e.currentTarget.blur(); };
 audio.setMuted(!!pref.muted); drawMute(); addEventListener('keydown', e => { if (e.code === 'KeyM' && !e.repeat && !e.target.matches?.('input')) toggleMute(); });
-input.init(canvas, fromLock => { if (mode === 'fly') { input.release(); setMode('pause'); } else if (mode === 'pause' && !fromLock) resume(); });
-canvas.addEventListener('mousedown', () => { if (mode === 'fly' && !input.locked()) input.capture(); });
+input.init(fromLock => { if (mode === 'fly') { input.release(); setMode('pause'); } else if (mode === 'pause' && !fromLock) resume(); });
 document.addEventListener('visibilitychange', () => { net?.setAway(document.hidden); if (document.hidden && mode === 'fly') { input.release(); setMode('pause'); } });
 if (input.isTouch) root.classList.add('touch');
 input.initTouch($('pad'), $('knob'), [[$('tBurn'), 'burn'], [$('tBrake'), 'brake'], [$('tRoll'), 'roll'], [$('tFire'), 'fire'], [$('tMis'), 'missile'], [$('tFlare'), 'flare']]);
@@ -196,7 +197,7 @@ function drawHud(inp, dt) {
   const F = game.combat;
   if (net?.trouble) msg = 'Verbindung unterbrochen, wird wiederhergestellt …';
   else if (me.dead) msg = `${me.killer ? `Abgeschossen von ${me.killer.name}` : 'Abgestürzt'}. Neustart in ${Math.max(1, Math.ceil(me.deadT))}`;
-  else if (me.incoming) { msg = me.flareT ? 'Rakete! Fassrolle!' : input.isTouch ? 'Rakete! Täuschkörper!' : 'Rakete! Leertaste!'; cls = 'alarm'; }
+  else if (me.incoming) { msg = me.flareT ? 'Rakete! Fassrolle!' : input.isTouch ? 'Rakete! Täuschkörper!' : 'Rakete! Taste C!'; cls = 'alarm'; }
   else if (jet.warn) { msg = jet.vel.y < -12 ? 'Hochziehen' : 'Ausweichen'; cls = 'alarm'; }
   else if (jet.edge > 0) msg = 'Kampfgebiet endet. Autopilot dreht um.';
   else if (noteT > 0) msg = note;
@@ -222,7 +223,7 @@ function tick(dt) {
   time += dt; let inp = { x: 0, y: 0, sx: 0, sy: 0 };
   if (mode === 'menu') { inp = menuPilot(); const n = Math.max(1, Math.ceil(dt * 90)); for (let i = 0; i < n; i++) step(jet, inp, dt / n); if (jet.crashed) jet = newJet(1100, 420, 3300, .6); model.update(jet, time, dt, camera.position); }
   else if (mode === 'fly' || mode === 'pause' && net) {
-    if (mode === 'fly') inp = input.read(); else if (jet.warn) inp.y = 1; net?.apply(dt); const n = Math.ceil(dt * 40); for (let i = 0; i < n && !game.over; i++) { game.step(dt / n, inp); inp.missile = inp.flare = false; }
+    if (mode === 'fly') { inp = input.read(dt); if (!input.isTouch && $('aid').checked) help(game, me, inp); } else if (jet.warn) inp.y = 1; net?.apply(dt); const n = Math.ceil(dt * 40); for (let i = 0; i < n && !game.over; i++) { game.step(dt / n, inp); inp.missile = inp.flare = false; }
     jet = me.jet;
   }
   if (game) for (const f of game.fighters) {

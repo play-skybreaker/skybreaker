@@ -1,36 +1,27 @@
-// Eingabe: Maus (mit oder ohne Mausfang), Tastatur, Touch. Liefert immer dasselbe Lenksignal.
+// Eingabe: Tastatur (WASD oder Pfeiltasten) und Touch. Liefert immer dasselbe Lenksignal.
 export const isTouch = matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches;
-const keys = new Set(), stick = { x: 0, y: 0 }, touch = { x: 0, y: 0, burn: false, brake: false, fire: false };
-const mouse = { fire: false }; let missile = false, flare = false;
+const keys = new Set(), touch = { x: 0, y: 0, burn: false, brake: false, fire: false }, axis = { x: 0, y: 0 };
+const LEFT = ['KeyA', 'ArrowLeft'], RIGHT = ['KeyD', 'ArrowRight'], UP = ['KeyW', 'ArrowUp'], DOWN = ['KeyS', 'ArrowDown'], STEER = [...LEFT, ...RIGHT, ...UP, ...DOWN];
 export const opts = { invert: false, sens: 1 };
-let barrel = 0, lastTap = { KeyA: -9, KeyD: -9 }, canvas, onPause = () => {};
-export const locked = () => document.pointerLockElement === canvas;
+let missile = false, flare = false, barrel = 0, active = false, straight = 0, onPause = () => {};
 
-export function init(cv, pauseCb) {
-  canvas = cv; onPause = pauseCb;
+export function init(pauseCb) {
+  onPause = pauseCb;
   addEventListener('keydown', e => {
     if (e.target.matches?.('input:not([type=checkbox]):not([type=radio])') && e.code !== 'Escape') return;
-    if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
+    if (e.code === 'Escape' || e.code === 'KeyP') { if (!e.repeat) onPause(); return; }
+    if (!active || e.ctrlKey || e.metaKey) return; // im Menü gehören die Tasten der Seite
+    if (e.code === 'Space' || e.code === 'Enter' || STEER.includes(e.code)) e.preventDefault();
     if (e.repeat) return; keys.add(e.code);
-    if (e.code in lastTap) { const t = performance.now(); if (t - lastTap[e.code] < 280) { barrel = e.code === 'KeyA' ? -1 : 1; lastTap[e.code] = -9; } else lastTap[e.code] = t; }
     if (e.code === 'KeyQ') barrel = -1; if (e.code === 'KeyE') barrel = 1;
-    if (e.code === 'Space') flare = true; if (e.code === 'KeyF') missile = true;
-    if (e.code === 'Escape' || e.code === 'KeyP') onPause();
+    if (e.code === 'KeyF' || e.code === 'Enter') missile = true; if (e.code === 'KeyC') flare = true;
   });
   addEventListener('keyup', e => keys.delete(e.code));
-  addEventListener('mousedown', e => { if (isTouch) return; if (e.button === 0) mouse.fire = true; if (e.button === 2) missile = true; });
-  addEventListener('mouseup', e => { if (e.button === 0) mouse.fire = false; });
-  addEventListener('blur', () => { keys.clear(); mouse.fire = touch.fire = false; touch.burn = touch.brake = false; });
+  addEventListener('blur', () => { keys.clear(); touch.fire = touch.burn = touch.brake = false; if (active && !isTouch) onPause(true); });
   addEventListener('contextmenu', e => e.preventDefault());
-  addEventListener('mousemove', e => {
-    if (locked()) { const R = 330 / opts.sens; stick.x += e.movementX / R; stick.y -= e.movementY / R; }
-    else { const R = Math.min(innerWidth, innerHeight) * .42 / opts.sens; stick.x = (e.clientX - innerWidth / 2) / R; stick.y = -(e.clientY - innerHeight / 2) / R; }
-    const l = Math.hypot(stick.x, stick.y); if (l > 1) { stick.x /= l; stick.y /= l; }
-  });
-  document.addEventListener('pointerlockchange', () => { stick.x = stick.y = 0; if (!locked()) onPause(true); });
 }
-export function capture() { stick.x = stick.y = 0; mouse.fire = missile = flare = false; barrel = 0; if (isTouch) return; try { const p = canvas.requestPointerLock(); p?.catch?.(() => {}); } catch { /* dann lenkt die Cursorposition */ } }
-export function release() { keys.clear(); if (locked()) document.exitPointerLock(); }
+export function capture() { active = true; keys.clear(); axis.x = axis.y = 0; missile = flare = false; barrel = 0; document.activeElement?.blur?.(); }
+export function release() { active = false; keys.clear(); }
 
 export function initTouch(pad, knob, map) {
   let id = null, ox, oy; const R = 58;
@@ -45,9 +36,16 @@ export function initTouch(pad, knob, map) {
   }
 }
 const shape = v => { const a = Math.abs(v); return a < .05 ? 0 : Math.sign(v) * Math.pow((a - .05) / .95, 1.35); };
-export function read() {
-  const k = c => keys.has(c), kx = (k('ArrowRight') - k('ArrowLeft')), ky = (k('ArrowUp') - k('ArrowDown'));
-  const src = isTouch || touch.x || touch.y ? touch : stick, b = barrel, mi = missile, fl = flare; barrel = 0; missile = flare = false;
-  const y = ky || shape(src.y);
-  return { x: kx || shape(src.x), y: opts.invert ? -y : y, roll: k('KeyD') - k('KeyA'), thr: (k('KeyW') - (k('KeyS') || touch.brake)), burn: k('ShiftLeft') || k('ShiftRight') || touch.burn, barrel: b, fire: mouse.fire || touch.fire, missile: mi, flare: fl, sx: src.x, sy: src.y };
+const held = list => list.some(c => keys.has(c));
+/** Tasten kennen nur an und aus: kurz tippen lenkt fein, gedrückt halten lenkt nach und nach voll ein */
+function ramp(name, dir, dt) {
+  let v = axis[name]; if (!dir) v *= Math.exp(-14 * dt); else { if (v * dir < .14) v = .14 * dir; v += dir * dt * 2.7 * opts.sens; }
+  return axis[name] = Math.abs(v) < .01 ? 0 : Math.max(-1, Math.min(1, v));
+}
+export function read(dt = 1 / 60) {
+  const kx = ramp('x', held(RIGHT) - held(LEFT), dt), ky = ramp('y', held(UP) - held(DOWN), dt), b = barrel, mi = missile, fl = flare; barrel = 0; missile = flare = false;
+  straight = kx || ky ? 0 : straight + dt;
+  const x = kx || shape(touch.x), y = ky || shape(touch.y), brake = keys.has('KeyX') || touch.brake;
+  // Schub läuft bei der Tastatur von selbst: nach kurzem Geradeausflug volles Tempo, in Kurven weniger, damit sie eng bleiben
+  return { x, y: opts.invert ? -y : y, roll: 0, thr: brake ? -1 : isTouch ? 0 : straight > .7 ? 1 : 0, burn: keys.has('ShiftLeft') || keys.has('ShiftRight') || touch.burn, barrel: b, fire: keys.has('Space') || touch.fire, missile: mi, flare: fl, sx: x, sy: y };
 }
