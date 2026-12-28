@@ -30,7 +30,7 @@ const world = buildWorld(scene, renderer, false), fx = new Particles(scene), win
 /* ---------- Einstellungen ---------- */
 const store = { get: () => { try { return JSON.parse(localStorage.skybreaker || '{}'); } catch { return {}; } }, set: v => { try { localStorage.skybreaker = JSON.stringify(v); } catch { /* egal */ } } };
 const pref = Object.assign({ diff: 'mittel', bots: 5, name: 'Pilot', color: 0xff5a3c, type: 'sturm', play: 'solo', map: 'inseln', muted: false }, store.get().pref); if (!Object.hasOwn(TYPES, pref.type)) pref.type = 'sturm'; if (!Object.hasOwn(MAPS, pref.map)) pref.map = 'inseln';
-const pilots = new Pilots(); if (pilots.me) { pref.name = pilots.me.name; if (pilots.me.color !== null) pref.color = pilots.me.color; if (pilots.me.type && Object.hasOwn(TYPES, pilots.me.type)) pref.type = pilots.me.type; } if (!pilots.has(pref.type)) pref.type = 'sturm';
+const pilots = new Pilots(); await pilots.verify(); if (pilots.me) { pref.name = pilots.me.name; if (pilots.me.color !== null) pref.color = pilots.me.color; if (pilots.me.type && Object.hasOwn(TYPES, pilots.me.type)) pref.type = pilots.me.type; } if (!pilots.has(pref.type)) pref.type = 'sturm';
 for (const _ of world.stageOf(pref.map)) await new Promise(r => setTimeout(r)); // erste Karte, in Häppchen
 let model = new JetModel(scene, pref.color, pref.type);
 Object.assign(input.opts, store.get().opts); $('invert').checked = input.opts.invert; $('sens').value = input.opts.sens;
@@ -108,12 +108,12 @@ const COLORS = [0xff5a3c, 0xffc83d, 0x59d67a, 0x3fb7ff, 0x5a6cff, 0xb77bff, 0xff
 $('colors').replaceChildren(...COLORS.map((c, i) => { const l = document.createElement('label'), r = document.createElement('input'); r.type = 'radio'; r.name = 'color'; r.checked = pref.color === c; r.ariaLabel = ['Rot', 'Gelb', 'Grün', 'Hellblau', 'Blau', 'Violett', 'Pink', 'Weiss', 'Schwarz'][i]; l.style.background = '#' + c.toString(16).padStart(6, '0'); r.onchange = () => setColor(c); l.append(r); return l; }));
 const hex = c => '#' + c.toString(16).padStart(6, '0'); $('anyColor').value = hex(pref.color); $('anyColor').oninput = () => setColor(parseInt($('anyColor').value.slice(1), 16));
 function setColor(c) { pref.color = c; if (pilots.me) { pilots.me.color = c; pilots.save(); } $('anyColor').value = hex(c); [...$('colors').children].forEach((l, i) => { l.firstChild.checked = COLORS[i] === c; }); paintJet(); save(); }
-const ABOUT = { pfeil: 'schnell, wendig, dünn gepanzert', sturm: 'ausgeglichen', amboss: 'träge, sehr zäh', wespe: 'schneller und zäher als der Pfeil', taifun: 'in allem besser als der Sturm', koloss: 'fliegende Festung', blitz: 'der Beste: schnell, wendig, zäh' };
+const ABOUT = { pfeil: 'schnell, wendig, dünn gepanzert', sturm: 'ausgeglichen', amboss: 'träge, sehr zäh', wespe: 'schneller und zäher als der Pfeil', taifun: 'in allem besser als der Sturm', koloss: 'fliegende Festung', blitz: 'der Beste: schnell, wendig, zäh', schatten: 'Tarnkappen-Nurflügler, nur für den Admin' };
 function pickJet(t) { pref.type = t; pilots.me.type = t; pilots.save(); paintJet(); save(); drawJets(); }
 const bar = q => { const li = document.createElement('li'), t = document.createElement('span'), n = document.createElement('b'), i = document.createElement('i'); if (q.done) li.className = 'done'; t.textContent = q.text; n.textContent = q.done ? 'geschafft' : `${q.now} / ${q.goal}${q.unit ? ' ' + q.unit : ''}`; i.style.setProperty('--p', q.now / q.goal); li.append(t, n, i); return li; };
 function drawJets() {
   if (!pilots.me) return;
-  $('jets').replaceChildren(...Object.keys(TYPES).map(t => {
+  $('jets').replaceChildren(...Object.keys(TYPES).filter(t => t !== 'schatten' || pilots.admin).map(t => {
     const l = document.createElement('label'), r = document.createElement('input'), b = document.createElement('b'), d = document.createElement('span'), own = pilots.has(t); r.type = 'radio'; r.name = 'type'; r.value = t; r.checked = t === pref.type; r.disabled = !own; r.onchange = () => { pickJet(t); audio.unlock(); audio.play('click'); };
     b.textContent = TYPES[t].name; d.textContent = own ? `${TYPES[t].missiles} Raketen` : `Aufgaben ${pilots.progress(t).filter(q => q.done).length}/3`; l.title = ABOUT[t]; if (!own) l.className = 'shut'; l.append(r, b, d); return l; }));
   $('about').textContent = `${TYPES[pref.type].name}: ${ABOUT[pref.type]}.`;
@@ -126,11 +126,12 @@ const loginErr = t => { $('loginErr').textContent = t || ''; };
 function showPilot() {
   const p = pilots.me; $('login').hidden = !!p; $('hangar').hidden = !p || mode === 'pause'; root.classList.toggle('out', !p);
   if (p) { $('who').textContent = p.name; pref.name = p.name; if (p.color !== null && p.color !== pref.color) setColor(p.color); if (p.type && Object.hasOwn(TYPES, p.type)) pref.type = p.type; if (!pilots.has(pref.type)) pref.type = 'sturm'; paintJet(); save(); drawJets(); return; }
-  $('pilots').replaceChildren(...pilots.list.map(q => { const b = document.createElement('button'); b.className = 'big alt'; b.textContent = q.name; b.onclick = () => { pilots.enter(q.id); showPilot(); }; return b; })); $('known').hidden = !pilots.list.length; if (!pilots.list.length && pref.name !== 'Pilot') $('newName').value = pref.name;
+  $('pilots').replaceChildren(...pilots.list.map(q => { const b = document.createElement('button'); b.className = 'big alt'; b.textContent = q.name; b.onclick = async () => { pilots.enter(q.id); await pilots.verify(); showPilot(); }; return b; })); $('known').hidden = !pilots.list.length; if (!pilots.list.length && pref.name !== 'Pilot') $('newName').value = pref.name;
 }
-const signIn = f => { try { f(); loginErr(''); $('newName').value = $('oldCode').value = ''; audio.unlock(); showPilot(); } catch (e) { loginErr(e.message); } };
+const signIn = async f => { try { f(); await pilots.verify(); loginErr(''); $('newName').value = $('oldCode').value = ''; audio.unlock(); showPilot(); } catch (e) { loginErr(e.message); } };
 $('signUp').onclick = () => signIn(() => pilots.create($('newName').value)); $('newName').onkeydown = e => { if (e.key === 'Enter') $('signUp').click(); };
 $('redeem').onclick = () => signIn(() => pilots.redeem($('oldCode').value)); $('signOut').onclick = () => { if (!net) { pilots.leave(); showPilot(); } };
+$('adminGo').onclick = async () => { try { await pilots.unlock($('adminCode').value); $('adminCode').value = ''; $('adminMsg').textContent = 'Alle Jets sind frei, auch der «Schatten».'; pickJet('schatten'); audio.unlock(); audio.play('kill'); } catch (e) { $('adminMsg').textContent = e.message; } };
 $('takeCode').onclick = async () => { const c = pilots.code(); try { await navigator.clipboard.writeText(c); $('takeCode').textContent = 'Kopiert'; } catch { $('codeText').hidden = false; $('codeText').value = c; $('codeText').select(); $('takeCode').textContent = 'Bitte selbst kopieren'; } setTimeout(() => $('takeCode').textContent = 'Piloten-Code kopieren', 2500); };
 
 /* ---------- Flugbuch und Aufgaben ---------- */
