@@ -1,5 +1,5 @@
 // Pilotenkonto: Anmeldung auf diesem Gerät, Flugbuch, Aufgaben und freigeschaltete Jets.
-// Alles liegt im Speicher des Browsers. Mit dem Piloten-Code lässt sich der Stand auf ein anderes Gerät mitnehmen.
+// Der Stand liegt doppelt im Speicher des Browsers, auf claude.ai zusätzlich im eigenen Konto. Mit dem Piloten-Code lässt sich der Stand auf ein anderes Gerät mitnehmen.
 import { _t } from './lang.js';
 import { MAPS } from './maps.js';
 
@@ -30,19 +30,56 @@ const clean = s => String(s ?? '').replace(/[^\p{L}\p{N} _.\-!]/gu, '').trim().s
 const fresh = name => ({ id: Math.random().toString(36).slice(2, 10), name, color: null, type: null, stats: Object.assign(Object.fromEntries(COUNT.map(k => [k, 0])), { maps: [] }) });
 /** Gespeichertes oder eingetipptes nie blind übernehmen */
 function check(p) {
-  const name = clean(p?.name); if (name.length < 2 || !p.stats) return null; const o = fresh(name); if (/^[a-z0-9]{4,8}$/.test(p.id)) o.id = p.id;
+  const name = clean(p?.name); if (name.length < 2 || !p.stats) return null; const o = fresh(name); if (/^[a-z0-9]{1,8}$/.test(p.id)) o.id = p.id;
   if (Number.isInteger(p.color) && p.color >= 0 && p.color <= 0xffffff) o.color = p.color; if (typeof p.type === 'string') o.type = p.type.slice(0, 12);
   if (typeof p.key === 'string') o.key = p.key.slice(0, 40);
   for (const k of COUNT) { const v = p.stats[k]; if (typeof v === 'number' && isFinite(v) && v >= 0) o.stats[k] = Math.min(v, 1e9); } if (Array.isArray(p.stats.maps)) o.stats.maps = [...new Set(p.stats.maps)].filter(m => MAPS[m]); return o;
 }
 const sum = t => { let h = 7; for (const c of t) h = Math.imul(h, 31) + c.charCodeAt(0) | 0; return (h >>> 0).toString(36); };
 
+/** Zweite Kopie in der Datenbank des Browsers */
+const second = (mode, f) => new Promise((ok, no) => { const o = indexedDB.open('skybreaker', 1); o.onupgradeneeded = () => o.result.createObjectStore('stand'); o.onerror = () => no(o.error); o.onsuccess = () => { const db = o.result; try { const t = db.transaction('stand', mode), q = f(t.objectStore('stand')); t.oncomplete = () => { db.close(); ok(q.result); }; t.onerror = t.onabort = () => { db.close(); no(t.error); }; } catch (e) { db.close(); no(e); } }; });
+
 export class Pilots {
   constructor() {
-    this.list = []; this.me = null; this.run = 0; this.admin = false;
-    try { const d = JSON.parse(localStorage[KEY] || '{}'); this.list = (d.list || []).map(check).filter(Boolean).slice(0, 12); this.me = this.list.find(p => p.id === d.active) || null; } catch { /* kein Speicher: dann nur für diese Sitzung */ }
+    this.list = []; this.me = null; this.run = 0; this.admin = false; this.where = ''; this.raw = new Map(); this.first = true;
+    try { const t = localStorage[KEY]; if (t) { const d = JSON.parse(t); this.take(d.list); this.me = this.list.find(p => p.id === d.active) || null; this.first = false; } } catch { /* kein Speicher oder unlesbar: die zweite Kopie hilft */ }
   }
-  save() { this.dirty = false; try { localStorage[KEY] = JSON.stringify({ active: this.me?.id || null, list: this.list }); } catch { /* egal */ } }
+  /** Fremden Stand dazunehmen: nie etwas verlieren, bei gleichen Piloten zählt immer das Bessere */
+  take(list) {
+    for (const x of Array.isArray(list) ? list : []) {
+      const p = check(x); if (!p) continue; this.raw.set(p.id, { ...this.raw.get(p.id), ...x }); const o = this.list.find(q => q.id === p.id); if (!o) { if (this.list.length < 12) this.list.push(p); continue; }
+      for (const k of COUNT) o.stats[k] = Math.max(o.stats[k], p.stats[k]); o.stats.maps = [...new Set([...o.stats.maps, ...p.stats.maps])]; o.key ||= p.key; o.color ??= p.color; o.type ??= p.type;
+    }
+  }
+  /** Was eine neuere Version des Spiels dazugeschrieben hat, bleibt stehen, auch wenn diese hier es nicht kennt */
+  data() { return { active: this.me?.id || null, list: this.list.map(p => { const r = this.raw.get(p.id); return { ...r, ...p, stats: { ...r?.stats, ...p.stats, maps: [...new Set([...(Array.isArray(r?.stats?.maps) ? r.stats.maps : []), ...p.stats.maps])] } }; }) }; }
+  save() {
+    this.dirty = false; try { this.take(JSON.parse(localStorage[KEY] || '{}').list); } catch { /* unlesbar */ } // zuerst holen, was ein anderer Tab inzwischen gespeichert hat
+    const d = this.data(); try { const t = JSON.stringify(d); localStorage[KEY] = t; this.local = localStorage[KEY] === t; } catch { this.local = false; }
+    second('readwrite', s => s.put(JSON.stringify(d), KEY)).catch(() => {}); this.later();
+  }
+  /** Beim Start: zweite Kopie im Browser dazunehmen, falls die erste fehlt oder älter ist */
+  async restore() {
+    try { const t = await Promise.race([second('readonly', s => s.get(KEY)), new Promise(r => setTimeout(r, 1500))]); if (t) { const d = JSON.parse(t); this.take(d.list); if (this.first) this.me = this.list.find(p => p.id === d.active) || null; } } catch { /* keine zweite Kopie */ }
+    if (this.list.length) { this.first = false; this.save(); } else try { localStorage[KEY + '-test'] = '1'; this.local = localStorage[KEY + '-test'] === '1'; delete localStorage[KEY + '-test']; } catch { this.local = false; }
+  }
+  /** Auf claude.ai: dritte Kopie im eigenen Konto, nur für einen selbst lesbar. Gäste ohne Schreibrecht behalten die Kopien im Browser */
+  async cloud(changed) {
+    if (!window.claude?.use) return; try {
+      const [db, user] = await Promise.all([window.claude.use('db'), window.claude.use('user')]), id = await user?.id(); if (!db || !id) return;
+      const doc = db.doc(`data/users/${id}/piloten`), s = await doc.get(); if (!s.exists && s.metadata?.fromCache) return; // nicht sicher gelesen: nichts überschreiben
+      if (s.exists) { const d = s.data(); this.take(d.list); if (this.first) this.me = this.list.find(p => p.id === d.active) || null; } this.first = false; this.doc = doc; this.sent = s.exists ? JSON.stringify(s.data().list) : ''; this.onCloud = changed; if (this.list.length) this.save(); changed();
+    } catch { /* kein Konto: Browser genügt */ }
+  }
+  later() {
+    if (!this.doc) return; if (this.wait) { this.again = true; return; } this.wait = setTimeout(async () => {
+      const d = JSON.parse(JSON.stringify(this.data())), t = JSON.stringify(d.list); try { if (t !== this.sent) { const s = await this.doc.get(); if (s.exists) { this.take(s.data().list); } const n = JSON.parse(JSON.stringify(this.data())); await this.doc.set(n); this.sent = JSON.stringify(n.list); } if (!this.safe) { this.safe = true; this.onCloud?.(); } } catch (e) { if (e?.code !== 'unavailable' && e?.code !== 'resource_exhausted') this.doc = null, this.safe = false, this.onCloud?.(); }
+      this.wait = 0; if (this.again) { this.again = false; this.later(); }
+    }, 4000);
+  }
+  /** Wo der Stand gerade liegt, in Worten */
+  get place() { return this.safe ? _t('Gespeichert in deinem Claude-Konto und auf diesem Gerät.') : this.local === false ? _t('Dieser Browser speichert nichts, vielleicht wegen eines privaten Fensters. Kopiere dir unten den Piloten-Code.') : _t('Gespeichert auf diesem Gerät. Updates löschen nichts.'); }
   create(name) { name = clean(name); if (name.length < 2) throw new Error(_t('Der Name braucht mindestens zwei Zeichen.')); if (this.list.some(p => p.name.toLowerCase() === name.toLowerCase())) throw new Error(_t('Diesen Piloten gibt es hier schon. Tippe ihn oben an.')); if (this.list.length >= 12) throw new Error(_t('Auf diesem Gerät ist kein Platz für weitere Piloten.')); this.me = fresh(name); this.admin = false; this.list.push(this.me); this.save(); }
   /** Gehört dem angemeldeten Piloten der Admin-Code? Nach jedem Anmelden prüfen */
   async verify() { const p = this.me, ok = await isAdmin(p?.key); if (p === this.me) this.admin = ok; }
@@ -54,7 +91,8 @@ export class Pilots {
   redeem(text) {
     const [v, b, s] = String(text).replace(/\s/g, '').split('.'); let p = null; if (v === 'SKY1' && b && sum(b) === s) try { p = check(JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(b), c => c.charCodeAt(0))))); } catch { /* unlesbar */ }
     if (!p) throw new Error(_t('Dieser Piloten-Code ist nicht vollständig. Kopiere ihn nochmal ganz.'));
-    const old = this.list.find(x => x.id === p.id); if (old) { for (const k of COUNT) old.stats[k] = Math.max(old.stats[k], p.stats[k]); old.stats.maps = [...new Set([...old.stats.maps, ...p.stats.maps])]; if (p.key) old.key = p.key; p = old; } else { if (this.list.length >= 12) throw new Error(_t('Auf diesem Gerät ist kein Platz für weitere Piloten.')); this.list.push(p); } // gleicher Pilot: das Bessere behalten
+    if (!this.list.some(x => x.id === p.id) && this.list.length >= 12) throw new Error(_t('Auf diesem Gerät ist kein Platz für weitere Piloten.'));
+    this.take([p]); p = this.list.find(x => x.id === p.id); // gleicher Pilot: das Bessere behalten
     this.me = p; this.save();
   }
   /** Drei Start-Jets hat jeder, die anderen muss man sich verdienen */

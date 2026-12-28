@@ -110,7 +110,8 @@ claude-share{--claude-color:#ffe9cf;--claude-height:44px;margin-left:-10px}
   <h1>Skybreaker</h1>
   <div id="hangar">
     <div class="pilotbar"><span>Pilot</span><b id="who"></b><button class="link" id="signOut">Abmelden</button><button class="link lang" lang="en">English</button></div>
-    <div id="modeRow"><p>Fünf Minuten Luftkampf. Wer am meisten abschiesst, gewinnt.</p>
+    <div id="modeRow"><p id="saved"></p>
+    <p>Fünf Minuten Luftkampf. Wer am meisten abschiesst, gewinnt.</p>
       <div class="jets" id="jets" role="radiogroup" aria-label="Jet"></div><p id="about"></p>
       <div class="pilot"><div id="colors" role="radiogroup" aria-label="Farbe"></div><input type="color" id="anyColor" aria-label="Eigene Farbe wählen"></div>
       <fieldset><legend>Spielen</legend><div class="seg"><label><input type="radio" name="play" value="solo">Solo</label><label><input type="radio" name="play" value="online">Online</label></div></fieldset>
@@ -137,7 +138,7 @@ claude-share{--claude-color:#ffe9cf;--claude-height:44px;margin-left:-10px}
     </div>
     <div id="tasksBox"><h3 id="nextJet"></h3><ul class="tasks" id="nextTasks"></ul>
       <details><summary>Alle Aufgaben</summary><div id="allTasks"></div></details>
-      <details><summary>Piloten auf ein anderes Gerät mitnehmen</summary><p>Der Code enthält deinen Namen und dein Flugbuch. Füge ihn auf dem anderen Gerät bei der Anmeldung ein.</p><button class="big alt" id="takeCode">Piloten-Code kopieren</button><textarea id="codeText" hidden readonly rows="3" aria-label="Piloten-Code"></textarea></details>
+      <details><summary>Piloten sichern oder mitnehmen</summary><p>Der Code enthält deinen Namen und dein Flugbuch. Bewahre ihn auf, dann kannst du deinen Stand immer zurückholen. Auf einem anderen Gerät fügst du ihn bei der Anmeldung ein.</p><button class="big alt" id="takeCode">Piloten-Code kopieren</button><textarea id="codeText" hidden readonly rows="3" aria-label="Piloten-Code"></textarea></details>
       <details><summary>Admin-Code</summary><div class="row join"><input type="text" id="adminCode" placeholder="ADMIN-…" aria-label="Admin-Code" autocomplete="off" autocapitalize="characters" spellcheck="false"><button class="big alt" id="adminGo">Einlösen</button></div><p id="adminMsg" role="status"></p></details></div>
   </div>
   <div id="login" hidden>
