@@ -1,5 +1,6 @@
 // Online-Raum: Lobby, Runden, Mitspieler glätten, Host-Wechsel, Bots auffüllen.
 // Jeder rechnet seinen eigenen Jet; der Host zusätzlich die Bots und die Uhr. Punkte zählt, wer abgeschossen wurde.
+import { _t } from './lang.js';
 import * as THREE from './three.js';
 import { newLink, makeCode } from './net.js';
 import { newJet } from './flight.js';
@@ -29,11 +30,11 @@ export class Session {
     this.code = code; await this.dial(false); this.begin();
     const t0 = performance.now(), max = this.link.search ? 28000 : 8000; let next = t0 + 3000, now;
     while ((now = performance.now()) - t0 < max && !this.synced && !this.closed) { await new Promise(r => setTimeout(r, 100)); if (now > next && this.link.search) { next = now + 2000; this.link.search(); if (now - t0 > 5000) this.h.wait?.(); } }
-    if (this.closed) throw new Error('Abgebrochen.');
-    if (!this.synced) { const l = this.link; this.leave(); throw new Error(l.conns?.size || l.relay?.members.size ? 'Ihr habt verschiedene Fassungen. Ladet beide die Seite neu und erstellt einen neuen Raum.'
-      : l.answered ? 'Raum gefunden, aber eure Netze lassen keine direkte Verbindung zu. Geht beide ins gleiche WLAN oder probiert ein anderes Netz, zum Beispiel einen Hotspot.'
-      : `Kein offener Raum mit dem Code ${code} gefunden. Der Host muss Skybreaker offen auf dem Bildschirm haben. Sonst soll er einen neuen Raum erstellen.`); }
-    if (this.peers.size >= 8) { this.leave(); throw new Error('Der Raum ist voll.'); }
+    if (this.closed) throw new Error(_t('Abgebrochen.'));
+    if (!this.synced) { const l = this.link; this.leave(); throw new Error(l.conns?.size || l.relay?.members.size ? _t('Ihr habt verschiedene Fassungen. Ladet beide die Seite neu und erstellt einen neuen Raum.')
+      : l.answered ? _t('Raum gefunden, aber eure Netze lassen keine direkte Verbindung zu. Geht beide ins gleiche WLAN oder probiert ein anderes Netz, zum Beispiel einen Hotspot.')
+      : _t('Kein offener Raum mit dem Code {0} gefunden. Der Host muss Skybreaker offen auf dem Bildschirm haben. Sonst soll er einen neuen Raum erstellen.', code)); }
+    if (this.peers.size >= 8) { this.leave(); throw new Error(_t('Der Raum ist voll.')); }
     const n = [0, 0]; for (const q of this.peers.values()) n[q.team]++; this.team = n[1] < n[0] ? 1 : 0; this.flush();
   }
   async dial(create) { this.link = newLink(); this.link.onData = (k, d) => { try { this.receive(k, d); } catch { /* fehlerhafte Nachricht verwerfen */ } }; this.link.onGone = k => { const q = this.byLink.get(k); this.byLink.delete(k); if (q) q.gone = performance.now(); }; await this.link.open(this.code, create); }
@@ -133,7 +134,7 @@ export class Session {
   hostPeer() { return this.hostRef; }
   beat() {
     if (this.closed) return; const now = performance.now();
-    for (const [u, q] of this.peers) if (now - q.at > 7000 || q.gone && now - q.gone > 2500) { this.peers.delete(u); if (this.game) for (const f of [...this.game.fighters]) if (f.id === u) this.game.remove(f); this.h.note?.(`${q.name} ist weg`); }
+    for (const [u, q] of this.peers) if (now - q.at > 7000 || q.gone && now - q.gone > 2500) { this.peers.delete(u); if (this.game) for (const f of [...this.game.fighters]) if (f.id === u) this.game.remove(f); this.h.note?.(_t('{0} ist weg', q.name)); }
     if (!this.link.connected) { this.lostT ||= now; } else this.lostT = 0;
     this.trouble = this.lostT && now - this.lostT > 2500 || this.peersBefore > 0 && [...this.peers.values()].every(q => now - q.at > 2500) && this.peers.size > 0;
     if (this.synced) this.elect(now);
@@ -146,7 +147,7 @@ export class Session {
     if (!top.q && !this.hosting) { // übernehmen: letzte Einstellungen und Bots weiterführen
       if (old?.cfg) this.cfg = { ...old.cfg }; this.he = ++this.maxHe; this.hosting = true; this.hostRef = null;
       if (this.game) for (const f of this.game.fighters) if (f.id.length === 2 && !f.local) this.game.takeOver(f, this.cfg.diff);
-      this.h.note?.('Du bist jetzt Host');
+      this.h.note?.(_t('Du bist jetzt Host'));
     } else if (top.q && this.hosting) { this.hosting = false; this.he = 0; if (this.game) for (const f of [...this.game.fighters]) if (f.id.length === 2) this.game.remove(f, true); }
   }
   follow() {

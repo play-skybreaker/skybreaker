@@ -1,4 +1,5 @@
 // Kampfanzeige auf einer 2D-Ebene: Zielrahmen, Vorhaltepunkt, Aufschaltung, Pfeile, Treffer
+import { _t } from './lang.js';
 import * as THREE from './three.js';
 import { W, leadPoint } from './combat.js';
 const v = new THREE.Vector3(), CREAM = '#ffe9cf', CORAL = '#ff5a3c', GOLD = '#ffc83d', BLUE = '#7fd6ff';
@@ -25,7 +26,7 @@ export class Overlay {
       if (sel) { // Zielrahmen, füllt sich beim Aufschalten
         const full = me.lockT >= W.lockTime; g.strokeStyle = full ? CORAL : CREAM; g.lineWidth = full ? 3 : 2;
         for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { g.beginPath(); g.moveTo(p.x + a * s, p.y + b * s * .55); g.lineTo(p.x + a * s, p.y + b * s); g.lineTo(p.x + a * s * .55, p.y + b * s); g.stroke(); }
-        if (me.missiles) { g.strokeStyle = CORAL; g.lineWidth = 3; g.beginPath(); g.arc(p.x, p.y, s * 1.45, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * me.lockT / W.lockTime); g.stroke(); if (full) { g.fillStyle = CORAL; g.font = '700 15px "Barlow Semi Condensed",sans-serif'; g.fillText('Rakete bereit', p.x, p.y + s * 1.45 + 20); } }
+        if (me.missiles) { g.strokeStyle = CORAL; g.lineWidth = 3; g.beginPath(); g.arc(p.x, p.y, s * 1.45, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * me.lockT / W.lockTime); g.stroke(); if (full) { g.fillStyle = CORAL; g.font = '700 15px "Barlow Semi Condensed",sans-serif'; g.fillText(_t('Rakete bereit'), p.x, p.y + s * 1.45 + 20); } }
       }
       if (d < 1000 && !ally) { const q = this.proj(leadPoint(me.jet, o.jet, new THREE.Vector3()), cam); if (q.on) { const good = Math.hypot(q.x - nose.x, q.y - nose.y) < 22; g.strokeStyle = GOLD; g.fillStyle = GOLD; g.lineWidth = good ? 3 : 2; g.globalAlpha = 1; g.beginPath(); g.arc(q.x, q.y, 9, 0, 7); g.stroke(); g.beginPath(); g.arc(q.x, q.y, 2, 0, 7); g.fill(); g.globalAlpha = .35; g.lineWidth = 1; g.beginPath(); g.moveTo(p.x, p.y); g.lineTo(q.x, q.y); g.stroke(); } }
       g.globalAlpha = 1;

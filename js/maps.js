@@ -1,9 +1,10 @@
+import { _t } from './lang.js';
 // Die Karten. Jede beschreibt nur Zahlen: Inseln, Schluchten, Städte, Farben. Gebaut wird in world.js.
 // isles: x, z, Radius, Gipfelhöhe. canyons: Stützpunkte und halbe Breite. arches: Schlucht, Stelle 0..1.
 // sites: x, z, Grösse der Innenstadt, Startzahl. grid: Felder je Stadt. spawn: Abstand der Startplätze von der Mitte.
 export const MAPS = {
   inseln: {
-    name: 'Inseln', grid: 26, spawn: 3450, trees: 3200, snow: 400,
+    name: _t('Inseln'), grid: 26, spawn: 3450, trees: 3200, snow: 400,
     isles: [[0, -250, 2150, 720], [-2750, 1350, 1150, 470], [2700, 1500, 1250, 560], [2650, -2150, 1000, 400], [-2500, -2250, 1250, 540], [-650, 3050, 700, 260], [1150, 3300, 420, 190], [-3700, -500, 480, 260], [3850, -300, 430, 240]],
     canyons: [
       { w: 72, p: [[250, 2300], [180, 1600], [-260, 1150], [-420, 650], [-60, 250], [330, -150], [260, -650], [-170, -1000], [-260, -1500], [100, -2000], [150, -2700]] },
@@ -19,14 +20,14 @@ export const MAPS = {
   // tile: Grösse eines Feldes in Metern (sonst 28).
   // wrap: Abstand, nach dem sich die Stadt wiederholt. fill: so weit von der Mitte stehen Häuser. edge/ceil: Fluggebiet.
   stadt: {
-    name: 'Stadt', grid: 17, tile: 64, spawn: 1500, trees: 0, snow: 400, square: true, reach: 760, wrap: 2176, canal: 20, fill: 3100, edge: 1950, ceil: 380,
+    name: _t('Stadt'), grid: 17, tile: 64, spawn: 1500, trees: 0, snow: 400, square: true, reach: 760, wrap: 2176, canal: 20, fill: 3100, edge: 1950, ceil: 380,
     isles: [[0, 0, 4100, 0]], canyons: [], arches: [],
     sites: [[-544, -544, 1.25, 12], [544, -544, 1.1, 23], [-544, 544, 1, 34], [544, 544, 1.15, 45]],
     pal: { sand: [0x9a938c, 0xb8b0a6], scree: [0x7f7b78, 0xa09a93], earth: [0x6f6a62, 0x928a7e], rock: [0x77737a, 0xa39d9c], band: [0xb3aca6, 0x5a5660] },
   },
   // Tafelberge mit einem Netz aus Schluchten
   wueste: {
-    name: 'Wüste', grid: 26, spawn: 3500, trees: 260, snow: 3000, mesa: true, treeCol: [0x7c8a4a, 0x94803f],
+    name: _t('Wüste'), grid: 26, spawn: 3500, trees: 260, snow: 3000, mesa: true, treeCol: [0x7c8a4a, 0x94803f],
     isles: [[0, 0, 3500, 0], [-3500, 2700, 600, 0], [3600, -2700, 560, 0]],
     canyons: [
       { w: 80, p: [[-3600, 300], [-2700, 500], [-1900, 100], [-1100, 350], [-300, -50], [500, 250], [1300, -100], [2100, 200], [3600, -100]] },
@@ -42,7 +43,7 @@ export const MAPS = {
   },
   // Verschneite Fjorde
   eis: {
-    name: 'Eis', grid: 26, spawn: 3450, trees: 2600, snow: -60, treeCol: [0x4c6a62, 0xc9d8de],
+    name: _t('Eis'), grid: 26, spawn: 3450, trees: 2600, snow: -60, treeCol: [0x4c6a62, 0xc9d8de],
     isles: [[-1500, -1200, 1900, 900], [1700, -900, 1700, 820], [200, 1700, 1700, 760], [-3300, 1700, 900, 520], [3400, 1900, 900, 540], [600, -3500, 620, 380], [-3700, -900, 460, 300]],
     canyons: [
       { w: 85, p: [[-3600, -1500], [-2500, -1000], [-1700, -1400], [-900, -900], [-100, -1100], [700, -700], [1500, -1000], [2400, -700], [3500, -1100]] },

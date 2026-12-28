@@ -1,5 +1,6 @@
 // Pilotenkonto: Anmeldung auf diesem Gerät, Flugbuch, Aufgaben und freigeschaltete Jets.
 // Alles liegt im Speicher des Browsers. Mit dem Piloten-Code lässt sich der Stand auf ein anderes Gerät mitnehmen.
+import { _t } from './lang.js';
 import { MAPS } from './maps.js';
 
 /** Welche Jets man verdienen muss und womit. of(s): Stand aus dem Flugbuch */
@@ -42,23 +43,23 @@ export class Pilots {
     try { const d = JSON.parse(localStorage[KEY] || '{}'); this.list = (d.list || []).map(check).filter(Boolean).slice(0, 12); this.me = this.list.find(p => p.id === d.active) || null; } catch { /* kein Speicher: dann nur für diese Sitzung */ }
   }
   save() { this.dirty = false; try { localStorage[KEY] = JSON.stringify({ active: this.me?.id || null, list: this.list }); } catch { /* egal */ } }
-  create(name) { name = clean(name); if (name.length < 2) throw new Error('Der Name braucht mindestens zwei Zeichen.'); if (this.list.some(p => p.name.toLowerCase() === name.toLowerCase())) throw new Error('Diesen Piloten gibt es hier schon. Tippe ihn oben an.'); if (this.list.length >= 12) throw new Error('Auf diesem Gerät ist kein Platz für weitere Piloten.'); this.me = fresh(name); this.admin = false; this.list.push(this.me); this.save(); }
+  create(name) { name = clean(name); if (name.length < 2) throw new Error(_t('Der Name braucht mindestens zwei Zeichen.')); if (this.list.some(p => p.name.toLowerCase() === name.toLowerCase())) throw new Error(_t('Diesen Piloten gibt es hier schon. Tippe ihn oben an.')); if (this.list.length >= 12) throw new Error(_t('Auf diesem Gerät ist kein Platz für weitere Piloten.')); this.me = fresh(name); this.admin = false; this.list.push(this.me); this.save(); }
   /** Gehört dem angemeldeten Piloten der Admin-Code? Nach jedem Anmelden prüfen */
   async verify() { const p = this.me, ok = await isAdmin(p?.key); if (p === this.me) this.admin = ok; }
-  async unlock(code) { const k = String(code).trim().toUpperCase(); if (!this.me || !await isAdmin(k)) throw new Error('Dieser Code stimmt nicht.'); this.me.key = k; this.admin = true; this.save(); }
+  async unlock(code) { const k = String(code).trim().toUpperCase(); if (!this.me || !await isAdmin(k)) throw new Error(_t('Dieser Code stimmt nicht.')); this.me.key = k; this.admin = true; this.save(); }
   enter(id) { this.me = this.list.find(p => p.id === id) || null; this.run = 0; this.save(); }
   leave() { this.me = null; this.admin = false; this.save(); }
   /** Stand als Text zum Mitnehmen */
   code() { const j = JSON.stringify(this.me), b = btoa(String.fromCharCode(...new TextEncoder().encode(j))); return `SKY1.${b}.${sum(b)}`; }
   redeem(text) {
     const [v, b, s] = String(text).replace(/\s/g, '').split('.'); let p = null; if (v === 'SKY1' && b && sum(b) === s) try { p = check(JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(b), c => c.charCodeAt(0))))); } catch { /* unlesbar */ }
-    if (!p) throw new Error('Dieser Piloten-Code ist nicht vollständig. Kopiere ihn nochmal ganz.');
-    const old = this.list.find(x => x.id === p.id); if (old) { for (const k of COUNT) old.stats[k] = Math.max(old.stats[k], p.stats[k]); old.stats.maps = [...new Set([...old.stats.maps, ...p.stats.maps])]; if (p.key) old.key = p.key; p = old; } else { if (this.list.length >= 12) throw new Error('Auf diesem Gerät ist kein Platz für weitere Piloten.'); this.list.push(p); } // gleicher Pilot: das Bessere behalten
+    if (!p) throw new Error(_t('Dieser Piloten-Code ist nicht vollständig. Kopiere ihn nochmal ganz.'));
+    const old = this.list.find(x => x.id === p.id); if (old) { for (const k of COUNT) old.stats[k] = Math.max(old.stats[k], p.stats[k]); old.stats.maps = [...new Set([...old.stats.maps, ...p.stats.maps])]; if (p.key) old.key = p.key; p = old; } else { if (this.list.length >= 12) throw new Error(_t('Auf diesem Gerät ist kein Platz für weitere Piloten.')); this.list.push(p); } // gleicher Pilot: das Bessere behalten
     this.me = p; this.save();
   }
   /** Drei Start-Jets hat jeder, die anderen muss man sich verdienen */
   has(type) { if (this.admin) return true; if (type === 'schatten') return false; return !TASKS[type] || !!this.me && TASKS[type].every(q => q.of(this.me.stats) >= q.n); }
-  progress(type) { const s = this.me.stats; return TASKS[type].map(q => { const v = Math.min(q.n, q.of(s)); return { text: q.t, now: v, goal: q.n, unit: q.unit || '', done: v >= q.n }; }); }
+  progress(type) { const s = this.me.stats; return TASKS[type].map(q => { const v = Math.min(q.n, q.of(s)); return { text: _t(q.t), now: v, goal: q.n, unit: q.unit || '', done: v >= q.n }; }); }
   get next() { return Object.keys(TASKS).find(t => !this.has(t)) || null; }
   /** Flugbuch ändern. Liefert, was dadurch neu geschafft ist */
   note(change) {
