@@ -1,4 +1,4 @@
-// Eingabe: Tastatur (WASD oder Pfeiltasten) und Touch. Liefert immer dasselbe Lenksignal.
+// Eingabe: Tastatur (WASD oder Pfeiltasten), Maustasten zum Schiessen und Touch. Liefert immer dasselbe Lenksignal.
 export const isTouch = matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches;
 const keys = new Set(), touch = { x: 0, y: 0, burn: false, brake: false, fire: false }, axis = { x: 0, y: 0 };
 const LEFT = ['KeyA', 'ArrowLeft'], RIGHT = ['KeyD', 'ArrowRight'], UP = ['KeyW', 'ArrowUp'], DOWN = ['KeyS', 'ArrowDown'], STEER = [...LEFT, ...RIGHT, ...UP, ...DOWN];
@@ -17,6 +17,12 @@ export function init(pauseCb) {
     if (e.code === 'KeyF' || e.code === 'Enter') missile = true; if (e.code === 'KeyC') flare = true;
   });
   addEventListener('keyup', e => keys.delete(e.code));
+  // Die Maus lenkt nicht, sie schiesst nur: links Kanone (halten), rechts Rakete
+  addEventListener('mousedown', e => {
+    if (!active || isTouch || e.target.closest?.('button')) return; e.preventDefault();
+    if (e.button === 0) keys.add('Mouse'); if (e.button === 2) missile = true;
+  });
+  addEventListener('mouseup', e => { if (e.button === 0) keys.delete('Mouse'); });
   addEventListener('blur', () => { keys.clear(); touch.fire = touch.burn = touch.brake = false; if (active && !isTouch) onPause(true); });
   addEventListener('contextmenu', e => e.preventDefault());
 }
@@ -47,5 +53,5 @@ export function read(dt = 1 / 60) {
   straight = kx || ky ? 0 : straight + dt;
   const x = kx || shape(touch.x), y = ky || shape(touch.y), brake = keys.has('KeyX') || touch.brake;
   // Schub läuft bei der Tastatur von selbst: nach kurzem Geradeausflug volles Tempo, in Kurven weniger, damit sie eng bleiben
-  return { x, y: opts.invert ? -y : y, roll: 0, thr: brake ? -1 : isTouch ? 0 : straight > .7 ? 1 : 0, burn: keys.has('ShiftLeft') || keys.has('ShiftRight') || touch.burn, barrel: b, fire: keys.has('Space') || touch.fire, missile: mi, flare: fl, sx: x, sy: y };
+  return { x, y: opts.invert ? -y : y, roll: 0, thr: brake ? -1 : isTouch ? 0 : straight > .7 ? 1 : 0, burn: keys.has('ShiftLeft') || keys.has('ShiftRight') || touch.burn, barrel: b, fire: keys.has('Space') || keys.has('Mouse') || touch.fire, missile: mi, flare: fl, sx: x, sy: y };
 }
