@@ -1,6 +1,6 @@
 // Skybreaker – Hauptschleife, Menü, Anzeige
 import * as THREE from './three.js';
-import { buildWorld, ground, mapImage, SIZE, EDGE } from './world.js';
+import { buildWorld, ground, terrain, mapImage, SIZE, EDGE } from './world.js';
 import { newJet, step, SPEC } from './flight.js';
 import { Game, W, TYPES } from './combat.js';
 import { Session } from './session.js';
@@ -253,7 +253,7 @@ function updateCamera(dt) {
     const push = (jet.speed - me.spec.cruise) / (me.spec.burn - me.spec.cruise);
     camBack += ((dead ? 40 : 22 + push * 5 + (jet.burning ? 3 : 0) - (jet.braking ? 4 : 0)) - camBack) * e(3);
     camera.position.set(0, 6.4, camBack).applyQuaternion(camQ).add(jet.pos);
-    const g = Math.max(0, ground(camera.position.x, camera.position.z)) + 2.5; if (camera.position.y < g) camera.position.y = g;
+    const g = Math.max(0, terrain(camera.position.x, camera.position.z)) + 2.5; if (camera.position.y < g) camera.position.y = g;
     camera.quaternion.copy(camQ);
     v.set(0, 0, 1).applyQuaternion(camQ); camera.rotateZ(-jet.sx * .16); // Kamera legt sich leicht mit
     fov += (66 + Math.max(-4, push * 30) - fov) * e(3.5);
