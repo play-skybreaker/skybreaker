@@ -4,7 +4,7 @@ import { Vortex, Vapor } from './vortex.js';
 import { Plume } from './plume.js';
 import { Cone } from './cone.js';
 import { visualRoll } from './flight.js';
-import { plating, markJet } from './pbr.js';
+import { plating, markJet, grainShared } from './pbr.js';
 
 /** Rumpf aus Querschnitten [z, Breite, Höhe, Mitte-y]; sechs Ecken ergeben den kantigen Look */
 function loft(sec) {
@@ -131,11 +131,13 @@ export class Trail {
   constructor(scene, width = .10, alpha = .55) {
     this.w = width; this.al = alpha; const n = this.n = 70; this.pts = []; this.acc = 0;
     const g = new THREE.BufferGeometry(); this.p = new Float32Array(n * 6); this.a = new Float32Array(n * 2);
-    g.setAttribute('position', new THREE.BufferAttribute(this.p, 3)); g.setAttribute('al', new THREE.BufferAttribute(this.a, 1));
+    g.setAttribute('position', new THREE.BufferAttribute(this.p, 3)); g.setAttribute('al', new THREE.BufferAttribute(this.a, 1)); g.setAttribute('e', new THREE.BufferAttribute(Float32Array.from({ length: n * 2 }, (_, i) => i % 2 ? -1 : 1), 1));
     const ix = []; for (let i = 0; i < n - 1; i++) ix.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 2, i * 2 + 1, i * 2 + 3); g.setIndex(ix);
-    this.mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide,
-      vertexShader: 'attribute float al; varying float v; void main(){ v=al; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
-      fragmentShader: 'varying float v; void main(){ gl_FragColor=vec4(1.,.92,.86,v); }' }));
+    this.mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { grain: { value: grainShared() } },
+      vertexShader: 'attribute float al, e; varying float v, x; varying vec3 w; void main(){ v = al; x = e; w = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
+      // Rauch: weicher Rand, unruhige Dichte, und direkt vor der Kamera durchsichtig, damit die eigene Rakete nicht die Sicht versperrt
+      fragmentShader: `varying float v, x; varying vec3 w; uniform sampler2D grain; void main(){ float n = texture2D(grain, (w.xz + w.y * .7) / 34.).z * .6 + texture2D(grain, (w.zx - w.y) / 11.).z * .4;
+        float a = v * smoothstep(1., .25, abs(x) + (n - .5) * .9) * smoothstep(14., 75., distance(w, cameraPosition)); if (a < .004) discard; gl_FragColor = vec4(mix(vec3(.74, .70, .76), vec3(1., .95, .90), clamp(n * 1.3 - .1 + x * .15, 0., 1.)), a); }` }));
     this.mesh.frustumCulled = false; scene.add(this.mesh);
   }
   clear() { this.pts.length = 0; this.mesh.geometry.setDrawRange(0, 0); }
