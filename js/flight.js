@@ -71,7 +71,7 @@ export function step(s, inp, dt, spec = SPEC) {
     const off = Math.atan2(f.x * -s.pos.z - f.z * -s.pos.x, -(f.x * s.pos.x + f.z * s.pos.z));
     if (Math.abs(off) > 0.7) s.q.premultiply(q.setFromAxisAngle(Y, -Math.sign(off) * (0.25 + s.edge * 2.2) * dt));
   }
-  if (s.pos.y > CEIL && f.y > -0.1) { u.set(f.x, -0.25, f.z).normalize(); steerTo(s, u.clone(), clamp((s.pos.y - CEIL) / 250, 0, 1) * 2.4 * dt); }
+  if (!s.free && s.pos.y > CEIL && f.y > -0.1) { u.set(f.x, -0.25, f.z).normalize(); steerTo(s, u.clone(), clamp((s.pos.y - CEIL) / 250, 0, 1) * 2.4 * dt); }
 
   // Flugbahn folgt der Nase mit leichtem Nachrutschen
   f.set(0, 0, -1).applyQuaternion(s.q); r.set(1, 0, 0).applyQuaternion(s.q);
@@ -82,7 +82,7 @@ export function step(s, inp, dt, spec = SPEC) {
   // Boden, Wasser, Felsbögen
   s.spray = false;
   const nx = s.pos.x + f.x * 7, ny = s.pos.y + f.y * 7, nz = s.pos.z + f.z * 7;
-  const h = Math.max(ground(s.pos.x, s.pos.z), ground(nx, nz));
+  const h = Math.max(ground(s.pos.x, s.pos.z, s.pos.y), ground(nx, nz, ny));
   if (h > 0 && Math.min(s.pos.y, ny) < h + 1.5) s.crashed = true;
   else if (s.pos.y < 5) {
     if (s.vel.y < -58) s.crashed = true; // steil ins Wasser
@@ -93,7 +93,7 @@ export function step(s, inp, dt, spec = SPEC) {
   // Vorausschau: Sekunden bis zum Aufprall (0 = frei)
   s.warn = 0;
   for (let t = 0.3; t < 2.5; t += 0.14) {
-    const x = s.pos.x + s.vel.x * t, y = s.pos.y + s.vel.y * t, z = s.pos.z + s.vel.z * t, g = ground(x, z);
+    const x = s.pos.x + s.vel.x * t, y = s.pos.y + s.vel.y * t, z = s.pos.z + s.vel.z * t, g = ground(x, z, y);
     if ((g > 0 && y < g + 5) || (y < 0 && s.vel.y < -50) || archDist(x, y, z) < 5) { s.warn = t; break; }
   }
 }

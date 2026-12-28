@@ -1,6 +1,6 @@
 // Luftkampf: Kanone, Raketen, Täuschkörper, Schaden, Punkte. Reine Rechnung ohne Grafik; meldet Ereignisse über onEvent.
 import * as THREE from './three.js';
-import { ground, archDist, SPAWN } from './world.js';
+import { ground, archDist, startSpots } from './world.js';
 import { newJet, step, JETS } from './flight.js';
 import { Bot, DIFF } from './bots.js';
 
@@ -24,7 +24,7 @@ export function leadPoint(from, to, out) {
   return out;
 }
 /** Sicht frei? (Berge dazwischen) */
-export function clearView(p, r) { for (let t = .08; t < 1; t += .08) if (ground(p.x + (r.x - p.x) * t, p.z + (r.z - p.z) * t) > p.y + (r.y - p.y) * t) return false; return true; }
+export function clearView(p, r) { for (let t = .08; t < 1; t += .08) { const y = p.y + (r.y - p.y) * t; if (ground(p.x + (r.x - p.x) * t, p.z + (r.z - p.z) * t, y) > y) return false; } return true; }
 
 export class Game {
   constructor({ id = 'ich', name, color, type = 'sturm', team = 0, teams = false, bots = 5, diff = 'mittel', combat = true, onEvent = () => {}, assist = .045 }) {
@@ -48,13 +48,12 @@ export class Game {
   teamKills(t) { return this.fighters.reduce((s, f) => s + (f.team === t ? f.kills : 0), 0); }
   spawn(f) { // möglichst weit weg von allen anderen
     let best, bd = -1;
-    for (let i = 0; i < 12; i++) {
-      const w = i / 12 * 6.2832 + .3, x = Math.cos(w) * SPAWN, z = Math.sin(w) * SPAWN; let d = 1e9;
-      for (const o of this.fighters) if (this.foe(o, f) && o.jet && !o.dead) d = Math.min(d, Math.hypot(o.jet.pos.x - x, o.jet.pos.z - z));
-      d = Math.min(d, 3000) + Math.random() * 500; if (f === this.me && !f.jet && i === 3) d += 1e5; if (d > bd) { bd = d; best = [x, z]; }
-    }
-    const [x, z] = best, l = Math.hypot(x, z); let y = 0; for (let t = 0; t < 900; t += 25) y = Math.max(y, ground(x - x / l * t, z - z / l * t));
-    f.jet = newJet(x, y + 200, z, Math.atan2(x, z));
+    startSpots().forEach((s, i) => {
+      const [x, z] = s; let d = 1e9; for (const o of this.fighters) if (this.foe(o, f) && o.jet && !o.dead) d = Math.min(d, Math.hypot(o.jet.pos.x - x, o.jet.pos.z - z));
+      d = Math.min(d, 3000) + Math.random() * 500; if (f === this.me && !f.jet && i === 3) d += 1e5; if (d > bd) { bd = d; best = s; }
+    });
+    let [x, z, way, y] = best; const l = Math.hypot(x, z); if (y === null) { y = 200; for (let t = 0; t < 900; t += 25) y = Math.max(y, 200 + ground(x - x / l * t, z - z / l * t)); }
+    f.jet = newJet(x, y, z, way);
     this.reset(f); this.onEvent('spawn', { f });
   }
   reset(f) {
@@ -167,7 +166,7 @@ export class Game {
         const n = this.near(m.pos, m.vel, f.jet, dt); if (n < 12) { this.net?.push('h', m.mid); this.onEvent('boom', { pos: m.pos.clone(), vel: f.jet.vel }); this.damage(f, W.mDmg, m.by, 'rakete'); return false; }
       }
       m.pos.addScaledVector(m.vel, dt);
-      if (m.life <= 0 || m.pos.y < Math.max(0, ground(m.pos.x, m.pos.z)) || archDist(m.pos.x, m.pos.y, m.pos.z) < 0) { this.onEvent('boom', { pos: m.pos.clone(), vel: V() }); return false; }
+      if (m.life <= 0 || m.pos.y < Math.max(0, ground(m.pos.x, m.pos.z, m.pos.y)) || archDist(m.pos.x, m.pos.y, m.pos.z) < 0) { this.onEvent('boom', { pos: m.pos.clone(), vel: V() }); return false; }
       return true;
     });
   }
@@ -183,7 +182,7 @@ export class Game {
         return false;
       }
       k.pos.addScaledVector(k.vel, dt);
-      if (k.pos.y < Math.max(0, ground(k.pos.x, k.pos.z))) { this.onEvent('puff', { pos: k.pos }); return false; }
+      if (k.pos.y < Math.max(0, ground(k.pos.x, k.pos.z, k.pos.y))) { this.onEvent('puff', { pos: k.pos }); return false; }
       return k.life > 0;
     });
   }

@@ -4,13 +4,15 @@ import { SUN, SUN_COLOR, SKY_GLSL, AIR_U, setTime } from './atmo.js';
 import { Clouds } from './clouds.js';
 import { erode } from './erosion.js';
 import { skyEnvironment, grainShared } from './pbr.js';
-import { makeTowns, roofAt, inTown, streetMap, buildCity } from './city.js';
+import { makeTowns, roofAt, inTown, streetMap, buildCity, copies } from './city.js';
 import { Probe, LAYER } from './probe.js';
 import { MAPS } from './maps.js';
 import { setGrid } from './wfc.js';
 import { splatMaps, splatMaterial, shadeU, streetU, townU, LIGHT } from './splat.js';
 
-export const SIZE = 10000, N = 500, CELL = SIZE / N, EDGE = 4300, CEIL = 1700;
+export const SIZE = 10000, N = 500, CELL = SIZE / N;
+/** Fluggebiet: Abstand von der Mitte und Höhe, ab denen der Autopilot zurücklenkt. Je nach Karte verschieden */
+export let EDGE = 4300, CEIL = 1700;
 
 /* ---------- Rauschen ---------- */
 function hash(x, y) {
@@ -33,6 +35,7 @@ let MAP = MAPS.inseln, CANYONS = [];
 export let SPAWN = 3450;
 
 function canyonDist(x, z) {
+  if (MAP.canal) { const w = MAP.wrap / 2; return Math.min(Math.abs(x - w * Math.round(x / w)), Math.abs(z - w * Math.round(z / w))) - MAP.canal; } // gerade Kanäle
   let best = 1e9;
   for (const c of CANYONS) for (let i = 1; i < c.pts.length; i++) {
     const a = c.pts[i - 1], b = c.pts[i], dx = b.x - a.x, dz = b.z - a.z;
@@ -79,7 +82,7 @@ function gully(x, y, dx, dy) { // dx,dy: Richtung quer zum Hang
 export let RAIN = null, TOWNS = [], ARCHES = [];
 /** Gelände einer Karte ausrechnen, in Häppchen (yield), damit Netz und Anzeige zwischendurch weiterlaufen */
 function* shape(map) {
-  MAP = map; SPAWN = map.spawn; CUT.fill(0); TOWNS = []; ARCHES = [];
+  MAP = map; SPAWN = map.spawn; EDGE = map.edge || 4300; CEIL = map.ceil || 1700; CUT.fill(0); TOWNS = []; ARCHES = [];
   CANYONS = map.canyons.map(c => { const curve = new THREE.CatmullRomCurve3(c.p.map(([x, z]) => new THREE.Vector3(x, 0, z))); return { w: c.w, curve, pts: curve.getSpacedPoints(70) }; });
   for (let j = 0; j < V; j++) { if (j % 170 === 169) yield; for (let i = 0; i < V; i++) H[j * V + i] = baseHeight(i * CELL - SIZE / 2, j * CELL - SIZE / 2); }
 for (const [wave, depth] of [[620, 105], [290, 46], [135, 10]]) {
@@ -99,11 +102,11 @@ for (let k = 0; k < H.length; k++) CUT[k] = CUT[k] * 0.55 + Math.max(-0.7, Math.
 /* Schluchten zuletzt, damit sie frei befliegbar bleiben */
 for (let j = 0; j < V; j++) for (let i = 0; i < V; i++) {
   if (!i && j % 170 === 169) yield; const k = j * V + i; if (H[k] <= -14) continue; const x = i * CELL - SIZE / 2, z = j * CELL - SIZE / 2;
-  const d = canyonDist(x + (noise(x / 90, z / 90) - 0.5) * 46, z + (noise(x / 90 + 7, z / 90 + 3) - 0.5) * 46);
+  const d = MAP.canal ? canyonDist(x, z) : canyonDist(x + (noise(x / 90, z / 90) - 0.5) * 46, z + (noise(x / 90 + 7, z / 90 + 3) - 0.5) * 46);
   if (d < 260) { const c = d < 0 ? -16 : -16 + Math.pow(d / 60, 0.8) * 230; if (c < H[k]) { H[k] = c; CUT[k] *= 0.3; } }
 }
 
-  yield; setGrid(map.grid); TOWNS = makeTowns(terrain, noise, rng, map);
+  yield; setGrid(map.grid); TOWNS = yield* makeTowns(terrain, noise, rng, map);
   ARCHES = map.arches.map(([c, t]) => { const p = CANYONS[c].curve.getPointAt(t), d = CANYONS[c].curve.getTangentAt(t); return { x: p.x, y: 10, z: p.z, r: CANYONS[c].w + 42, tube: 17, tx: d.x, tz: d.z }; });
 }
 
@@ -118,7 +121,12 @@ export function terrain(x, z) {
 
 /* ---------- Städte (Wave Function Collapse) ---------- */
 /** Höhe des Hindernisses: Gelände oder Hausdach */
-export const ground = (x, z) => Math.max(terrain(x, z), roofAt(TOWNS, x, z));
+export const ground = (x, z, y) => Math.max(terrain(x, z), roofAt(TOWNS, x, z, y));
+/** Startplätze: in der Stadt in den Kanälen, sonst rundum am Rand. Liefert [x, z, Richtung, Höhe oder null] */
+export function startSpots() {
+  if (!MAP.canal) return Array.from({ length: 12 }, (_, i) => { const w = i / 12 * 6.2832 + .3, x = Math.cos(w) * SPAWN, z = Math.sin(w) * SPAWN; return [x, z, Math.atan2(x, z), null]; });
+  const o = [], w = MAP.wrap / 2; for (const l of [-w, 0, w]) o.push([l, SPAWN, 0, 58], [l, -SPAWN, Math.PI, 58], [SPAWN, l, Math.PI / 2, 58], [-SPAWN, l, -Math.PI / 2, 58]); return o;
+}
 
 /* ---------- Felsbögen über den Schluchten ---------- */
 /** Abstand zum nächsten Felsbogen (negativ = im Fels) */
@@ -179,7 +187,7 @@ export function buildWorld(scene, renderer, detail = true) {
   if (stage) { scene.remove(stage); stage.traverse(o => { o.geometry?.dispose(); o.material?.dispose(); if (o.isInstancedMesh) o.dispose(); }); streets.dispose(); for (const t of maps) t.dispose(); fine.dispose(); plain.dispose(); }
   yield* shape(MAPS[id]); yield; stage = new THREE.Group(); stage.visible = false; scene.add(stage);
   streets = streetMap(TOWNS); streetU.value = streets; townU.value = [0, 1, 2, 3].map(i => TOWNS[i] ? new THREE.Vector2(TOWNS[i].cx, TOWNS[i].cz) : new THREE.Vector2(1e6, 1e6)); yield;
-  maps = splatMaps(V, CELL, SIZE, H, RAIN, CUT, noise, MAP.snow); fine = splatMaterial(true, maps, V, CELL, SIZE, id, MAP.pal); plain = splatMaterial(false, maps, V, CELL, SIZE, id, MAP.pal); const mat = detail ? fine : plain; land = [];
+  maps = splatMaps(V, CELL, SIZE, H, RAIN, CUT, noise, MAP.snow); fine = splatMaterial(true, maps, V, CELL, SIZE, id, MAP.pal, MAP.wrap); plain = splatMaterial(false, maps, V, CELL, SIZE, id, MAP.pal, MAP.wrap); const mat = detail ? fine : plain; land = [];
   const col = new THREE.Color();
   const CH = 50, L = 255 / LIGHT;
   for (let cj = 0; cj < N; cj += CH) for (let ci = 0; ci < N; ci += CH) {
@@ -227,7 +235,7 @@ export function buildWorld(scene, renderer, detail = true) {
     if (Math.abs(ground(x + 12, z) - h) > 8 || Math.abs(ground(x, z + 12) - h) > 8) continue;
     spots.push([x, h, z]);
   }
-  for (const t of TOWNS) for (const [x, z] of t.trees) spots.push([x, terrain(x, z), z, .42]); // Gärten und Parks
+  for (const t of TOWNS) for (const [a, b] of copies(TOWNS, t, 2000)) for (const [k, [x, z]] of t.trees.entries()) if (!MAP.wrap || k % 5 < 2) spots.push([x + a, terrain(x, z), z + b, .42]); // Gärten und Parks
   tree = new THREE.InstancedMesh(new THREE.ConeGeometry(6, 20, 5).translate(0, 8, 0), new THREE.MeshStandardMaterial({ flatShading: true, roughness: 0.95, envMapIntensity: 0.8 }), spots.length);
   const [t1, t2] = MAP.treeCol || [0x4f6b3e, 0xc9703f];
   spots.forEach(([x, h, z, small], i) => {
@@ -237,7 +245,7 @@ export function buildWorld(scene, renderer, detail = true) {
   tree.frustumCulled = false; stage.add(tree); tree.layers.enable(LAYER);
 
   /* Städte */
-  city = buildCity(stage, TOWNS, time); for (const m of city.meshes) m.layers.enable(LAYER); city.rooms(detail); vol?.setLand(H); world.id = id; world.setTime(now); stage.visible = true;
+  city = buildCity(stage, TOWNS, time, MAP.fill); for (const m of city.meshes) m.layers.enable(LAYER); city.rooms(detail); vol?.setLand(H); world.id = id; world.setTime(now); stage.visible = true;
   }
 
   /** Schlagschatten der Berge für den aktuellen Sonnenstand */
@@ -352,5 +360,5 @@ export function mapImage() {
     const l = h < 34 ? 120 : 145 + Math.min(100, h * .2);
     im.data[o] = l; im.data[o + 1] = l * .80; im.data[o + 2] = l * .68; im.data[o + 3] = 235;
   }
-  g.putImageData(im, 0, 0); g.fillStyle = '#6b5a63'; for (const t of TOWNS) for (const b of t.boxes) g.fillRect((b.x - b.w / 2 + SIZE / 2) / CELL, (b.z - b.d / 2 + SIZE / 2) / CELL, b.w / CELL, b.d / CELL); return c;
+  g.putImageData(im, 0, 0); g.fillStyle = '#6b5a63'; for (const t of TOWNS) for (const [x, z] of copies(TOWNS, t, MAP.fill)) for (const b of t.boxes) if (!b.lift) g.fillRect((b.x + x - b.w / 2 + SIZE / 2) / CELL, (b.z + z - b.d / 2 + SIZE / 2) / CELL, b.w / CELL, b.d / CELL); return c;
 }

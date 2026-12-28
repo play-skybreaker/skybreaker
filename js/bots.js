@@ -1,6 +1,6 @@
 // Bots: fliegen mit denselben Steuersignalen wie ein Mensch, also ohne Sonderkräfte.
 import * as THREE from './three.js';
-import { ground, archDist, EDGE } from './world.js';
+import { ground, archDist, EDGE, CEIL } from './world.js';
 import { leadPoint, forward, clearView, W } from './combat.js';
 
 export const DIFF = { // turn: Lenkeinschlag, err: Zielfehler, react: Reaktionszeit, flare: Chance auf Täuschkörper, rocket: Raketen pro Sekunde bei Aufschaltung, dmg: Schaden gegen Spieler
@@ -64,10 +64,12 @@ export class Bot {
 
     // Am Kartenrand rechtzeitig umkehren
     const R = Math.hypot(j.pos.x, j.pos.z); if (R > EDGE - 250) d.lerp(l.set(-j.pos.x / R, 0, -j.pos.z / R), .8).normalize();
-    if (j.pos.y > 1350) d.y = Math.min(d.y, -.15);
+    if (j.pos.y > Math.min(1350, CEIL - 60)) d.y = Math.min(d.y, -.15);
 
     // Gelände: droht ein Aufprall, den günstigsten freien Kurs suchen
-    if (this.blocked(j.vel, 3.4, 30)) { this.escape(d); turn = 1; urgent = true; inp.burn = false; inp.thr = Math.min(inp.thr, 0); }
+    this.escT = Math.max(0, (this.escT || 0) - dt); const tight = CEIL < 1000; if (!tight || (this.lookT = (this.lookT || 0) - dt) <= 0) { this.lookT = .06 + Math.random() * .02; this.wall = this.blocked(j.vel, tight ? 2.6 : 3.4, 30); this.bend = tight && !this.wall && this.blocked(t1.copy(d).multiplyScalar(Math.max(j.speed, 120)), 1.6, 30); this.fresh = true; } const wall = this.wall, first = this.fresh; this.fresh = false;
+    if (wall || tight && this.escT > 0) { if (tight) { if (wall && first && this.escT < .36) this.weave(d); else if (this.escT > 0) d.copy(this.esc); } else this.escape(d); turn = 1; urgent = true; inp.burn = false; inp.thr = tight ? wall && wall < 1.6 ? -1 : -.4 : Math.min(inp.thr, 0); }
+    else if (this.bend && first) { this.weave(d); turn = 1; } // nicht um die Ecke in ein Haus lenken
     l.copy(d).applyQuaternion(iq.copy(j.q).invert());
     if (l.z > 0) { const n = Math.hypot(l.x, l.y) || 1; l.x /= n; l.y /= n; if (!urgent && l.y < -.3) l.y = -.3; }
     const k = urgent ? 5 : 3.4; inp.x = clamp(l.x * k, -1, 1) * turn; inp.y = clamp(l.y * k, -1, 1) * turn;
@@ -75,9 +77,20 @@ export class Bot {
   }
   /** Zeit bis zum Hindernis auf geradem Kurs, 0 = frei */
   blocked(v, sec, margin) {
-    const p = this.me.jet.pos;
-    for (let t = .25; t < sec; t += .22) { const x = p.x + v.x * t, y = p.y + v.y * t, z = p.z + v.z * t; if (y < Math.max(0, ground(x, z)) + margin * Math.min(1, .35 + t * .5) || archDist(x, y, z) < 14) return t; }
+    const p = this.me.jet.pos, tight = CEIL < 1000, h = Math.hypot(v.x, v.z) || 1, sx = -v.z / h * 12, sz = v.x / h * 12; // zwischen Häusern: feiner und auch links und rechts prüfen
+    for (let t = tight ? .1 : .25; t < sec; t += tight ? .11 : .22) { const x = p.x + v.x * t, y = p.y + v.y * t, z = p.z + v.z * t; if (tight ? this.solid(x, y, z, sx, sz, 9) : y < Math.max(0, ground(x, z, y)) + margin * Math.min(1, .35 + t * .5) || archDist(x, y, z) < 14) return t; }
     return 0;
+  }
+  solid(x, y, z, sx, sz, gap) { return y < Math.max(3, ground(x, z, y + gap), ground(x + sx, z + sz, y + gap), ground(x - sx, z - sz, y + gap)) + gap; }
+  /** Ausweichen in der Stadt: viele Kurse durchrechnen, den mit der längsten freien Bahn nehmen und kurz dabei bleiben */
+  weave(want) {
+    const j = this.me.jet, sp = Math.max(j.speed, 110), yaw0 = Math.atan2(f.x, -f.z), pit0 = Math.asin(clamp(f.y, -1, 1)), rate = 1.15; let best = -1e9; const out = t1.copy(f);
+    for (const y of [0, -.22, .22, -.5, .5, -.9, .9, -1.4, 1.4, -2, 2]) for (const p of [-.25, -.05, .15, .45, .85]) {
+      const yw = yaw0 + y, ang = Math.hypot(y * Math.cos(p), p - pit0), lag = ang / rate; let x = j.pos.x, yy = j.pos.y, z = j.pos.z, free = 3.4;
+      for (let t = .1; t < 3.4; t += .13) { const m = Math.min(1, t / (lag + .01)), a = yaw0 + y * m, b = pit0 + (p - pit0) * m, c = Math.cos(b), X = Math.sin(a), Z = -Math.cos(a); x += X * c * sp * .13; yy += Math.sin(b) * sp * .13; z += Z * c * sp * .13; if (yy > CEIL + 30) yy = CEIL + 30; if (this.solid(x, yy, z, -Z * 11, X * 11, 7)) { free = t; break; } }
+      l.set(Math.sin(yw) * Math.cos(p), Math.sin(p), -Math.cos(yw) * Math.cos(p)); const s = Math.min(free, 3) * 3 - ang * .35 + l.dot(want) * .7 + (this.escT > 0 ? l.dot(this.esc) * 1.1 : 0); if (s > best) { best = s; out.copy(l); }
+    }
+    this.escT = .5; (this.esc ||= new THREE.Vector3()).copy(out); want.copy(out);
   }
   escape(want) {
     const j = this.me.jet, sp = Math.max(j.speed, 120), yaw0 = Math.atan2(f.x, -f.z), pit0 = Math.asin(clamp(f.y, -1, 1)); let best = -1e9; const out = t1.set(0, 1, 0);
@@ -85,7 +98,7 @@ export class Bot {
       const pit = clamp(Math.max(pit0, -.1) + p, -.2, 1.35), yw = yaw0 + y; l.set(Math.sin(yw) * Math.cos(pit), Math.sin(pit), -Math.cos(yw) * Math.cos(pit));
       // Kurve braucht Zeit: erst alter, dann neuer Kurs
       const ang = Math.hypot(y * Math.cos(pit), pit - pit0), lag = ang / 1.5; let free = 3.6;
-      for (let t = .2; t < 3.6; t += .24) { const m = Math.min(1, t / (lag + .01)), A = t * (1 - m * .5), B = t * m * .5 + Math.max(0, t - lag) * .5; const x = j.pos.x + (f.x * A + l.x * B) * sp, yy = j.pos.y + (f.y * A + l.y * B) * sp, z = j.pos.z + (f.z * A + l.z * B) * sp; if (yy < Math.max(0, ground(x, z)) + 14 || archDist(x, yy, z) < 10) { free = t; break; } }
+      for (let t = .2; t < 3.6; t += .24) { const m = Math.min(1, t / (lag + .01)), A = t * (1 - m * .5), B = t * m * .5 + Math.max(0, t - lag) * .5; const x = j.pos.x + (f.x * A + l.x * B) * sp, yy = j.pos.y + (f.y * A + l.y * B) * sp, z = j.pos.z + (f.z * A + l.z * B) * sp; if (yy < Math.max(0, ground(x, z, yy)) + 14 || archDist(x, yy, z) < 10) { free = t; break; } }
       const s = free * 3 - ang * .5 + l.dot(want) * .8; if (s > best) { best = s; out.copy(l); }
     }
     want.copy(out);
