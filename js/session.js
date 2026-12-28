@@ -4,6 +4,7 @@ import * as THREE from './three.js';
 import { newLink, makeCode } from './net.js';
 import { newJet } from './flight.js';
 import { BOTS, TYPES, W } from './combat.js';
+import { MAPS } from './maps.js';
 const uidOf = () => Math.random().toString(36).slice(2, 8).padEnd(6, '0');
 const num = (v, lo, hi, d = 0) => typeof v === 'number' && isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d;
 const r1 = v => Math.round(v * 10) / 10, clean = s => String(s ?? '').replace(/[^\p{L}\p{N} _.\-!]/gu, '').trim().slice(0, 12) || 'Pilot';
@@ -11,7 +12,7 @@ const A = new THREE.Vector3(), B = new THREE.Vector3(), HOWS = ['kanone', 'raket
 const DEAD = 1, BURN = 2, SAFE = 4, FIRE = 8, BRAKE = 16;
 
 export class Session {
-  constructor(profile, hooks) { this.uid = uidOf(); this.p = profile; this.h = hooks; this.peers = new Map(); this.byLink = new Map(); this.team = 0; this.he = 0; this.maxHe = 0; this.away = false; this.seq = 0; this.ev = []; this.eid = 0; this.hits = new Map(); this.game = null; this.rid = 0; this.cfg = { ph: 'lobby', rid: 0, left: 0, mode: 'ffa', fill: 6, diff: 'mittel' }; this.lostT = 0; this.mids = 0; }
+  constructor(profile, hooks) { this.uid = uidOf(); this.p = profile; this.h = hooks; this.peers = new Map(); this.byLink = new Map(); this.team = 0; this.he = 0; this.maxHe = 0; this.away = false; this.seq = 0; this.ev = []; this.eid = 0; this.hits = new Map(); this.game = null; this.rid = 0; this.cfg = { ph: 'lobby', rid: 0, left: 0, mode: 'ffa', fill: 6, diff: 'mittel', map: 'inseln' }; this.lostT = 0; this.mids = 0; }
   get isHost() { return this.hosting; }
 
   /** Nach dem Neuladen (Handys werfen Seiten im Hintergrund weg) in den eigenen Raum zurück: ist er leer, wieder als Host */
@@ -51,7 +52,7 @@ export class Session {
   flush() {
     const now = performance.now(), g = this.game;
     for (const e of this.hits.values()) this.ev.push({ t: now, e: [++this.eid, ...e] }); this.hits.clear(); this.ev = this.ev.filter(x => now - x.t < 1500);
-    const d = { v: 3, q: ++this.seq, u: this.uid, n: this.p.name, c: this.p.color, k: this.p.type, m: this.team, h: this.he, a: this.away ? 1 : 0, r: g ? this.rid : 0, t: g ? Math.round(g.clock * 1000) : 0, f: [], e: this.ev.map(x => x.e) };
+    const d = { v: 4, q: ++this.seq, u: this.uid, n: this.p.name, c: this.p.color, k: this.p.type, m: this.team, h: this.he, a: this.away ? 1 : 0, r: g ? this.rid : 0, t: g ? Math.round(g.clock * 1000) : 0, f: [], e: this.ev.map(x => x.e) };
     if (this.hosting) d.g = { ...this.cfg, left: g ? r1(g.time) : 0 };
     if (g && !this.away) for (const f of g.fighters) if (f.local) d.f.push(this.pack(f));
     while (d.e.length && JSON.stringify(d).length > 3700) d.e.shift();
@@ -60,11 +61,11 @@ export class Session {
 
   /* ---------- Empfangen (alles prüfen, nichts blind übernehmen) ---------- */
   receive(key, d) {
-    if (!d || d.v !== 3 || typeof d.u !== 'string' || !/^[a-z0-9]{6}$/.test(d.u) || d.u === this.uid) return;
+    if (!d || d.v !== 4 || typeof d.u !== 'string' || !/^[a-z0-9]{6}$/.test(d.u) || d.u === this.uid) return;
     let q = this.peers.get(d.u); if (!q) { q = { uid: d.u, seq: 0, eid: -1, off: null, delay: 120, clock: -1 }; this.peers.set(d.u, q); }
     if (d.q <= q.seq) return;
-    this.byLink.set(key, q); q.gone = 0; q.min = key[0] === 'r' ? 200 : 100; /* über den Umweg kommen Pakete seltener: mehr Puffer */ q.seq = num(d.q, 0, 1e12); q.at = performance.now(); q.name = clean(d.n); q.color = Math.round(num(d.c, 0, 0xffffff, 0xffffff)); q.type = TYPES[d.k] ? d.k : 'sturm'; q.team = d.m === 1 ? 1 : 0; q.he = num(d.h, 0, 1e6); q.away = !!d.a; q.rid = num(d.r, 0, 1e6); this.maxHe = Math.max(this.maxHe, q.he);
-    if (d.g && typeof d.g === 'object') { q.cfg = { ph: ['lobby', 'play', 'end'].includes(d.g.ph) ? d.g.ph : 'lobby', rid: num(d.g.rid, 0, 1e6), left: num(d.g.left, 0, W.round), mode: d.g.mode === 'team' ? 'team' : 'ffa', fill: num(d.g.fill, 0, 8), diff: ['leicht', 'mittel', 'schwer'].includes(d.g.diff) ? d.g.diff : 'mittel' }; q.cfgAt = q.at; if (q.he > 0) this.synced = true; }
+    this.byLink.set(key, q); q.gone = 0; q.min = key[0] === 'r' ? 200 : 100; /* über den Umweg kommen Pakete seltener: mehr Puffer */ q.seq = num(d.q, 0, 1e12); q.at = performance.now(); q.name = clean(d.n); q.color = Math.round(num(d.c, 0, 0xffffff, 0xffffff)); q.type = Object.hasOwn(TYPES, d.k) ? d.k : 'sturm'; q.team = d.m === 1 ? 1 : 0; q.he = num(d.h, 0, 1e6); q.away = !!d.a; q.rid = num(d.r, 0, 1e6); this.maxHe = Math.max(this.maxHe, q.he);
+    if (d.g && typeof d.g === 'object') { q.cfg = { ph: ['lobby', 'play', 'end'].includes(d.g.ph) ? d.g.ph : 'lobby', rid: num(d.g.rid, 0, 1e6), left: num(d.g.left, 0, W.round), mode: d.g.mode === 'team' ? 'team' : 'ffa', fill: num(d.g.fill, 0, 8), diff: ['leicht', 'mittel', 'schwer'].includes(d.g.diff) ? d.g.diff : 'mittel', map: Object.hasOwn(MAPS, d.g.map) ? d.g.map : 'inseln' }; q.cfgAt = q.at; if (q.he > 0) this.synced = true; }
     q.packs = Array.isArray(d.f) ? d.f.slice(0, 9).filter(a => Array.isArray(a) && a.length >= 19 && (a[0] === q.uid || /^b[0-7]$/.test(a[0]))) : [];
     const g = this.game, live = g && q.rid === this.rid && !q.away;
     if (g && q.away) { const f = g.byId(q.uid); if (f) g.remove(f); }
@@ -150,6 +151,7 @@ export class Session {
   }
   follow() {
     const q = this.hostRef; if (!q?.cfg) return; const c = this.cfg = q.cfg;
+    if (this.h.map && !this.h.map(c.map)) return; // zuerst dieselbe Karte bauen wie der Host
     if (c.ph === 'play' && c.rid !== this.rid) this.enter(c);
     else if (c.ph === 'play' && this.game) { const t = c.left - (performance.now() - q.cfgAt) / 1000; if (Math.abs(this.game.time - t) > .4) this.game.time = Math.max(0, t); }
     else if (c.ph === 'end' && this.game && !this.game.over && c.rid === this.rid) { this.game.over = true; this.game.time = 0; this.game.onEvent('end', {}); }

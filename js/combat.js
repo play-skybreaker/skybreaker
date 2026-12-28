@@ -1,11 +1,12 @@
 // Luftkampf: Kanone, Raketen, Täuschkörper, Schaden, Punkte. Reine Rechnung ohne Grafik; meldet Ereignisse über onEvent.
 import * as THREE from './three.js';
-import { ground, archDist } from './world.js';
+import { ground, archDist, SPAWN } from './world.js';
 import { newJet, step, JETS } from './flight.js';
 import { Bot, DIFF } from './bots.js';
 
 export const TYPES = { // Panzerung, Raketen
   pfeil: { name: 'Pfeil', hp: 72, missiles: 3 }, sturm: { name: 'Sturm', hp: 100, missiles: 4 }, amboss: { name: 'Amboss', hp: 150, missiles: 6 },
+  wespe: { name: 'Wespe', hp: 84, missiles: 4 }, taifun: { name: 'Taifun', hp: 120, missiles: 5 }, koloss: { name: 'Koloss', hp: 185, missiles: 8 }, blitz: { name: 'Blitz', hp: 130, missiles: 6 },
 };
 export const W = {
   gunRate: 14, gunSpeed: 900, gunLife: 1.15, gunDmg: 6, gunRadius: 9, heatShot: .026, cool: .38,
@@ -48,7 +49,7 @@ export class Game {
   spawn(f) { // möglichst weit weg von allen anderen
     let best, bd = -1;
     for (let i = 0; i < 12; i++) {
-      const w = i / 12 * 6.2832 + .3, x = Math.cos(w) * 3450, z = Math.sin(w) * 3450; let d = 1e9;
+      const w = i / 12 * 6.2832 + .3, x = Math.cos(w) * SPAWN, z = Math.sin(w) * SPAWN; let d = 1e9;
       for (const o of this.fighters) if (this.foe(o, f) && o.jet && !o.dead) d = Math.min(d, Math.hypot(o.jet.pos.x - x, o.jet.pos.z - z));
       d = Math.min(d, 3000) + Math.random() * 500; if (f === this.me && !f.jet && i === 3) d += 1e5; if (d > bd) { bd = d; best = [x, z]; }
     }
