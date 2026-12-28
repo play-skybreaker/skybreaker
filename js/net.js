@@ -7,6 +7,8 @@ export const onClaude = () => !!window.claude?.use;
 /** in eine fremde Seite eingebettet, zum Beispiel auf itch.io */
 export const framed = () => !onClaude() && (window.self !== window.top || /\.itch\.zone$/.test(location.hostname));
 export const makeCode = () => Array.from({ length: 4 }, () => 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'[Math.floor(Math.random() * 31)]).join('');
+// Offene Kämpfe haben feste Räume. O und 0 kommen in normalen Codes nicht vor, darum trifft niemand sie aus Versehen. v: Fassung des Protokolls
+export const openCode = (v, n) => `O${v}O${n}`; const isOpen = code => /^O.O\d$/.test(code);
 const wait = ms => new Promise(r => setTimeout(r, ms));
 
 let roomP; // Echtzeit-Raum nur einmal anfordern
@@ -53,7 +55,7 @@ class PeerLink { // acht feste Plätze pro Code; wer kommt, nimmt den ersten fre
     this.relay.slot = this.slot; if (create !== true) this.search();
   }
   async claimSlot(code, create) {
-    if (window.SKY_RELAY_ONLY) throw new Error('Test'); await loadPeer();
+    if (window.SKY_RELAY_ONLY || isOpen(code)) throw new Error(_t('Keine Verbindung zum Vermittlungsserver.')); await loadPeer(); // offene Kämpfe nie direkt: Fremde sollen keine IP-Adressen sehen
     // Platz 0 gehört dem Host. Gäste nehmen ihn nur, wenn sonst nichts frei ist, sonst kommt er nach einem Aussetzer nicht mehr zurück
     for (this.slot of create ? [0] : [1, 2, 3, 4, 5, 6, 7, 0]) { this.p = await this.claim(this.name(code, this.slot)); if (this.p) break; }
     if (!this.p) throw Object.assign(new Error(create ? _t('Code ist schon vergeben.') : _t('Der Raum ist voll.')), { taken: create, full: !create });

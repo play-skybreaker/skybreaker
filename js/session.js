@@ -2,10 +2,11 @@
 // Jeder rechnet seinen eigenen Jet; der Host zusätzlich die Bots und die Uhr. Punkte zählt, wer abgeschossen wurde.
 import { _t } from './lang.js';
 import * as THREE from './three.js';
-import { newLink, makeCode } from './net.js';
+import { newLink, makeCode, openCode } from './net.js';
 import { newJet } from './flight.js';
 import { BOTS, TYPES, W } from './combat.js';
 import { MAPS } from './maps.js';
+const VER = 6, HUMANS = 8, PAUSE = 12; // Fassung, Plätze im offenen Kampf, Sekunden zwischen seinen Runden
 const uidOf = () => Math.random().toString(36).slice(2, 8).padEnd(6, '0');
 const num = (v, lo, hi, d = 0) => typeof v === 'number' && isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d;
 const r1 = v => Math.round(v * 10) / 10, clean = s => String(s ?? '').replace(/[^\p{L}\p{N} _.\-!]/gu, '').trim().slice(0, 12) || 'Pilot';
@@ -37,6 +38,28 @@ export class Session {
     if (this.peers.size >= 8) { this.leave(); throw new Error(_t('Der Raum ist voll.')); }
     const n = [0, 0]; for (const q of this.peers.values()) n[q.team]++; this.team = n[1] < n[0] ? 1 : 0; this.flush();
   }
+  /** Offener Kampf ohne Code: in den ersten Raum mit freiem Platz. Ist dort niemand, selbst anfangen */
+  async quick() {
+    this.open = this.probing = true; // erst mitspielen, wenn klar ist, dass hier Platz ist
+    for (this.room = 1; this.room < 10; this.room++) {
+      this.code = openCode(VER, this.room); await this.dial(false); this.begin(); const t0 = performance.now(); while (performance.now() - t0 < 4500 && !this.synced && !this.closed) await new Promise(r => setTimeout(r, 80));
+      if (this.synced) await new Promise(r => setTimeout(r, 700)); // bis sich alle gemeldet haben
+      if (this.closed) throw new Error(_t('Abgebrochen.'));
+      if (!this.synced) { this.cfg = { ...this.cfg, rid: 1 + Math.floor(Math.random() * 9e5) }; this.he = this.maxHe = Math.max(1, this.maxHe); this.hosting = this.synced = true; this.probing = false; return; } // zufällige Rundennummer: treffen sich zwei Anfänger, wechselt einer sicher in die Runde des anderen
+      if (this.humans <= HUMANS) { this.probing = false; return; }
+      clearInterval(this.timer); this.link.onData = this.link.onGone = () => {}; this.link.close(); this.peers.clear(); this.byLink.clear(); this.synced = this.hosting = false; this.hostRef = null; this.game = null; this.rid = this.he = this.maxHe = 0; // voll: nächster Raum
+    }
+    throw new Error(_t('Gerade sind alle Plätze besetzt. Versuch es gleich nochmal.'));
+  }
+  get humans() { return [...this.peers.values()].filter(q => !q.away).length + (this.away ? 0 : 1); }
+  /** Sekunden bis zur nächsten Runde im offenen Kampf */
+  get pause() { return this.endAt ? Math.max(0, Math.ceil(PAUSE - (performance.now() - this.endAt) / 1000)) : PAUSE; }
+  /** Offener Kampf: Runden laufen von selbst weiter, jedes Mal auf der nächsten Karte */
+  autoplay() {
+    if (this.game && this.cfg.ph !== 'end') return; if (!this.game) { if (!this.h.map || this.h.map(this.cfg.map)) this.startRound(); return; }
+    if (this.pause < PAUSE - 3 && this.mapFor !== this.cfg.rid) { this.mapFor = this.cfg.rid; const m = Object.keys(MAPS); this.cfg = { ...this.cfg, map: m[(m.indexOf(this.cfg.map) + 1) % m.length] }; }
+    if (this.mapFor === this.cfg.rid && (!this.h.map || this.h.map(this.cfg.map)) && this.pause <= 0) this.startRound();
+  }
   async dial(create) { this.link = newLink(); this.link.onData = (k, d) => { try { this.receive(k, d); } catch { /* fehlerhafte Nachricht verwerfen */ } }; this.link.onGone = k => { const q = this.byLink.get(k); this.byLink.delete(k); if (q) q.gone = performance.now(); }; await this.link.open(this.code, create); }
   begin() { this.timer = setInterval(() => this.beat(), 50); this.beat(); }
   leave() { if (this.closed) return; this.closed = true; clearInterval(this.timer); this.link?.close(); }
@@ -53,7 +76,7 @@ export class Session {
   flush() {
     const now = performance.now(), g = this.game;
     for (const e of this.hits.values()) this.ev.push({ t: now, e: [++this.eid, ...e] }); this.hits.clear(); this.ev = this.ev.filter(x => now - x.t < 1500);
-    const d = { v: 6, q: ++this.seq, u: this.uid, n: this.p.name, c: this.p.color, k: this.p.type, m: this.team, h: this.he, a: this.away ? 1 : 0, r: g ? this.rid : 0, t: g ? Math.round(g.clock * 1000) : 0, f: [], e: this.ev.map(x => x.e) };
+    const d = { v: VER, q: ++this.seq, u: this.uid, n: this.p.name, c: this.p.color, k: this.p.type, m: this.team, h: this.he, a: this.away ? 1 : 0, r: g ? this.rid : 0, t: g ? Math.round(g.clock * 1000) : 0, f: [], e: this.ev.map(x => x.e) };
     if (this.hosting) d.g = { ...this.cfg, left: g ? r1(g.time) : 0 };
     if (g && !this.away) for (const f of g.fighters) if (f.local) d.f.push(this.pack(f));
     while (d.e.length && JSON.stringify(d).length > 3700) d.e.shift();
@@ -62,8 +85,8 @@ export class Session {
 
   /* ---------- Empfangen (alles prüfen, nichts blind übernehmen) ---------- */
   receive(key, d) {
-    if (!d || d.v !== 6 || typeof d.u !== 'string' || !/^[a-z0-9]{6}$/.test(d.u) || d.u === this.uid) return;
-    let q = this.peers.get(d.u); if (!q) { q = { uid: d.u, seq: 0, eid: -1, off: null, delay: 120, clock: -1 }; this.peers.set(d.u, q); }
+    if (!d || d.v !== VER || typeof d.u !== 'string' || !/^[a-z0-9]{6}$/.test(d.u) || d.u === this.uid) return;
+    let q = this.peers.get(d.u); if (!q) { q = { uid: d.u, seq: 0, eid: -1, off: null, delay: 120, clock: -1 }; this.peers.set(d.u, q); if (this.open && this.synced && !this.probing) this.h.note?.(_t('{0} ist dabei', clean(d.n))); }
     if (d.q <= q.seq) return;
     this.byLink.set(key, q); q.gone = 0; q.min = key[0] === 'r' ? 200 : 100; /* über den Umweg kommen Pakete seltener: mehr Puffer */ q.seq = num(d.q, 0, 1e12); q.at = performance.now(); q.name = clean(d.n); q.color = Math.round(num(d.c, 0, 0xffffff, 0xffffff)); q.type = Object.hasOwn(TYPES, d.k) ? d.k : 'sturm'; q.team = d.m === 1 ? 1 : 0; q.he = num(d.h, 0, 1e6); q.away = !!d.a; q.rid = num(d.r, 0, 1e6); this.maxHe = Math.max(this.maxHe, q.he);
     if (d.g && typeof d.g === 'object') { q.cfg = { ph: ['lobby', 'play', 'end'].includes(d.g.ph) ? d.g.ph : 'lobby', rid: num(d.g.rid, 0, 1e6), left: num(d.g.left, 0, W.round), mode: d.g.mode === 'team' ? 'team' : 'ffa', fill: num(d.g.fill, 0, 8), diff: ['leicht', 'mittel', 'schwer'].includes(d.g.diff) ? d.g.diff : 'mittel', map: Object.hasOwn(MAPS, d.g.map) ? d.g.map : 'inseln' }; q.cfgAt = q.at; if (q.he > 0) this.synced = true; }
@@ -138,7 +161,12 @@ export class Session {
     if (!this.link.connected) { this.lostT ||= now; } else this.lostT = 0;
     this.trouble = this.lostT && now - this.lostT > 2500 || this.peersBefore > 0 && [...this.peers.values()].every(q => now - q.at > 2500) && this.peers.size > 0;
     if (this.synced) this.elect(now);
-    if (this.hosting) this.lead(); else this.follow();
+    if (this.open) {
+      if (this.cfg.ph === 'end') this.endAt ||= now; else this.endAt = 0;
+      if (this.hosting && this.he === 1 && this.peers.size) { if (now - (this.metAt ||= now) > 2000) this.he = this.maxHe = Math.max(2, this.maxHe); } else this.metAt = 0; // wer schon Mitspieler hat, bleibt Host, wenn ein einzelner Anfänger dazukommt
+      if (this.room > 1 && this.endAt && this.pause <= 2 && this.h.again) { this.h.again(); return; } // Nebenräume lösen sich zwischen den Runden auf und füllen zuerst Raum 1
+    }
+    if (this.hosting) this.lead(); else this.follow(); if (this.closed) return;
     this.flush(); this.peersBefore = this.peers.size; this.h.lobby?.();
   }
   elect(now) {
@@ -151,13 +179,14 @@ export class Session {
     } else if (top.q && this.hosting) { this.hosting = false; this.he = 0; if (this.game) for (const f of [...this.game.fighters]) if (f.id.length === 2) this.game.remove(f, true); }
   }
   follow() {
-    const q = this.hostRef; if (!q?.cfg) return; const c = this.cfg = q.cfg;
+    const q = this.hostRef; if (!q?.cfg || this.probing) return; const c = this.cfg = q.cfg;
     if (this.h.map && !this.h.map(c.map)) return; // zuerst dieselbe Karte bauen wie der Host
     if (c.ph === 'play' && c.rid !== this.rid) this.enter(c);
     else if (c.ph === 'play' && this.game) { const t = c.left - (performance.now() - q.cfgAt) / 1000; if (Math.abs(this.game.time - t) > .4) this.game.time = Math.max(0, t); }
     else if (c.ph === 'end' && this.game && !this.game.over && c.rid === this.rid) { this.game.over = true; this.game.time = 0; this.game.onEvent('end', {}); }
   }
   lead() {
+    if (this.open) this.autoplay();
     const g = this.game; if (!g || g.over || this.cfg.ph !== 'play') { if (g?.over && this.cfg.ph === 'play') this.cfg.ph = 'end'; return; }
     const humans = [...this.peers.values()].filter(q => !q.away).length + (this.away ? 0 : 1), want = Math.max(0, Math.min(7, this.cfg.fill - humans)), bots = g.fighters.filter(f => f.id.length === 2);
     if (bots.length > want) g.remove(bots.at(-1));
