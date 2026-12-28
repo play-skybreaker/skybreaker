@@ -6,7 +6,7 @@ import { Bot, DIFF } from './bots.js';
 
 export const TYPES = { // Panzerung, Raketen
   pfeil: { name: 'Pfeil', hp: 72, missiles: 3 }, sturm: { name: 'Sturm', hp: 100, missiles: 4 }, amboss: { name: 'Amboss', hp: 150, missiles: 6 },
-  wespe: { name: 'Wespe', hp: 84, missiles: 4 }, taifun: { name: 'Taifun', hp: 120, missiles: 5 }, koloss: { name: 'Koloss', hp: 185, missiles: 8 }, blitz: { name: 'Blitz', hp: 130, missiles: 6 },
+  wespe: { name: 'Wespe', hp: 84, missiles: 4 }, taifun: { name: 'Taifun', hp: 120, missiles: 5 }, koloss: { name: 'Koloss', hp: 185, missiles: 8 }, blitz: { name: 'Blitz', hp: 130, missiles: 6 }, schatten: { name: 'Schatten', hp: 300, missiles: 10 },
 };
 export const W = {
   gunRate: 14, gunSpeed: 900, gunLife: 1.15, gunDmg: 6, gunRadius: 9, heatShot: .026, cool: .38,

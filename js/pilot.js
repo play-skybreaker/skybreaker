@@ -21,6 +21,9 @@ export const TASKS = {
     { t: 'Schaffe 5 Abschüsse, ohne selbst abgeschossen zu werden', n: 5, of: s => s.streak },
     { t: 'Gewinne gegen mindestens 3 schwere Bots', n: 1, of: s => s.hard }],
 };
+// Admin-Code: hier steht nur sein Prüfwert, daraus lässt sich der Code nicht zurückrechnen
+const ADMIN = '28666875b7d83ae974e446d95816f55036d71db5c981c2731e27dab4588a82d5';
+const isAdmin = async k => { if (typeof k !== 'string') return false; try { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('skybreaker:' + k)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('') === ADMIN; } catch { return false; } };
 const KEY = 'skybreaker-piloten', COUNT = ['kills', 'low', 'wins', 'rockets', 'fooled', 'city', 'streak', 'hard', 'rounds'];
 const clean = s => String(s ?? '').replace(/[^\p{L}\p{N} _.\-!]/gu, '').trim().slice(0, 12);
 const fresh = name => ({ id: Math.random().toString(36).slice(2, 10), name, color: null, type: null, stats: Object.assign(Object.fromEntries(COUNT.map(k => [k, 0])), { maps: [] }) });
@@ -28,29 +31,33 @@ const fresh = name => ({ id: Math.random().toString(36).slice(2, 10), name, colo
 function check(p) {
   const name = clean(p?.name); if (name.length < 2 || !p.stats) return null; const o = fresh(name); if (/^[a-z0-9]{4,8}$/.test(p.id)) o.id = p.id;
   if (Number.isInteger(p.color) && p.color >= 0 && p.color <= 0xffffff) o.color = p.color; if (typeof p.type === 'string') o.type = p.type.slice(0, 12);
+  if (typeof p.key === 'string') o.key = p.key.slice(0, 40);
   for (const k of COUNT) { const v = p.stats[k]; if (typeof v === 'number' && isFinite(v) && v >= 0) o.stats[k] = Math.min(v, 1e9); } if (Array.isArray(p.stats.maps)) o.stats.maps = [...new Set(p.stats.maps)].filter(m => MAPS[m]); return o;
 }
 const sum = t => { let h = 7; for (const c of t) h = Math.imul(h, 31) + c.charCodeAt(0) | 0; return (h >>> 0).toString(36); };
 
 export class Pilots {
   constructor() {
-    this.list = []; this.me = null; this.run = 0;
+    this.list = []; this.me = null; this.run = 0; this.admin = false;
     try { const d = JSON.parse(localStorage[KEY] || '{}'); this.list = (d.list || []).map(check).filter(Boolean).slice(0, 12); this.me = this.list.find(p => p.id === d.active) || null; } catch { /* kein Speicher: dann nur für diese Sitzung */ }
   }
   save() { this.dirty = false; try { localStorage[KEY] = JSON.stringify({ active: this.me?.id || null, list: this.list }); } catch { /* egal */ } }
-  create(name) { name = clean(name); if (name.length < 2) throw new Error('Der Name braucht mindestens zwei Zeichen.'); if (this.list.some(p => p.name.toLowerCase() === name.toLowerCase())) throw new Error('Diesen Piloten gibt es hier schon. Tippe ihn oben an.'); if (this.list.length >= 12) throw new Error('Auf diesem Gerät ist kein Platz für weitere Piloten.'); this.me = fresh(name); this.list.push(this.me); this.save(); }
+  create(name) { name = clean(name); if (name.length < 2) throw new Error('Der Name braucht mindestens zwei Zeichen.'); if (this.list.some(p => p.name.toLowerCase() === name.toLowerCase())) throw new Error('Diesen Piloten gibt es hier schon. Tippe ihn oben an.'); if (this.list.length >= 12) throw new Error('Auf diesem Gerät ist kein Platz für weitere Piloten.'); this.me = fresh(name); this.admin = false; this.list.push(this.me); this.save(); }
+  /** Gehört dem angemeldeten Piloten der Admin-Code? Nach jedem Anmelden prüfen */
+  async verify() { const p = this.me, ok = await isAdmin(p?.key); if (p === this.me) this.admin = ok; }
+  async unlock(code) { const k = String(code).trim().toUpperCase(); if (!this.me || !await isAdmin(k)) throw new Error('Dieser Code stimmt nicht.'); this.me.key = k; this.admin = true; this.save(); }
   enter(id) { this.me = this.list.find(p => p.id === id) || null; this.run = 0; this.save(); }
-  leave() { this.me = null; this.save(); }
+  leave() { this.me = null; this.admin = false; this.save(); }
   /** Stand als Text zum Mitnehmen */
   code() { const j = JSON.stringify(this.me), b = btoa(String.fromCharCode(...new TextEncoder().encode(j))); return `SKY1.${b}.${sum(b)}`; }
   redeem(text) {
     const [v, b, s] = String(text).replace(/\s/g, '').split('.'); let p = null; if (v === 'SKY1' && b && sum(b) === s) try { p = check(JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(b), c => c.charCodeAt(0))))); } catch { /* unlesbar */ }
     if (!p) throw new Error('Dieser Piloten-Code ist nicht vollständig. Kopiere ihn nochmal ganz.');
-    const old = this.list.find(x => x.id === p.id); if (old) { for (const k of COUNT) old.stats[k] = Math.max(old.stats[k], p.stats[k]); old.stats.maps = [...new Set([...old.stats.maps, ...p.stats.maps])]; p = old; } else { if (this.list.length >= 12) throw new Error('Auf diesem Gerät ist kein Platz für weitere Piloten.'); this.list.push(p); } // gleicher Pilot: das Bessere behalten
+    const old = this.list.find(x => x.id === p.id); if (old) { for (const k of COUNT) old.stats[k] = Math.max(old.stats[k], p.stats[k]); old.stats.maps = [...new Set([...old.stats.maps, ...p.stats.maps])]; if (p.key) old.key = p.key; p = old; } else { if (this.list.length >= 12) throw new Error('Auf diesem Gerät ist kein Platz für weitere Piloten.'); this.list.push(p); } // gleicher Pilot: das Bessere behalten
     this.me = p; this.save();
   }
   /** Drei Start-Jets hat jeder, die anderen muss man sich verdienen */
-  has(type) { return !TASKS[type] || !!this.me && TASKS[type].every(q => q.of(this.me.stats) >= q.n); }
+  has(type) { if (this.admin) return true; if (type === 'schatten') return false; return !TASKS[type] || !!this.me && TASKS[type].every(q => q.of(this.me.stats) >= q.n); }
   progress(type) { const s = this.me.stats; return TASKS[type].map(q => { const v = Math.min(q.n, q.of(s)); return { text: q.t, now: v, goal: q.n, unit: q.unit || '', done: v >= q.n }; }); }
   get next() { return Object.keys(TASKS).find(t => !this.has(t)) || null; }
   /** Flugbuch ändern. Liefert, was dadurch neu geschafft ist */

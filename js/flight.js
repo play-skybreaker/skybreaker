@@ -10,6 +10,7 @@ export const JETS = { // drei Start-Jets, danach die verdienten
   taifun: { min: 88, cruise: 165, max: 230, burn: 362, pitch: 1.56, yaw: 1.16, burnTime: 5.2, refill: 7 },
   koloss: { min: 80, cruise: 150, max: 206, burn: 322, pitch: 1.32, yaw: 1, burnTime: 4.8, refill: 7.5 },
   blitz:  { min: 95, cruise: 178, max: 252, burn: 400, pitch: 1.72, yaw: 1.29, burnTime: 6, refill: 6 },
+  schatten: { min: 90, cruise: 186, max: 284, burn: 430, pitch: 1.8, yaw: 1.36, burnTime: 9, refill: 5 }, // nur mit Admin-Code
 };
 export const SPEC = JETS.sturm;
 const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1);
