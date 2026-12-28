@@ -23,8 +23,8 @@ export const TASKS = {
     { t: 'Gewinne gegen mindestens 3 schwere Bots', n: 1, of: s => s.hard }],
 };
 // Admin-Code: hier steht nur sein Prüfwert, daraus lässt sich der Code nicht zurückrechnen
-const ADMIN = '28666875b7d83ae974e446d95816f55036d71db5c981c2731e27dab4588a82d5';
-const isAdmin = async k => { if (typeof k !== 'string') return false; try { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('skybreaker:' + k)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('') === ADMIN; } catch { return false; } };
+const ADMIN = ['28666875b7d83ae974e446d95816f55036d71db5c981c2731e27dab4588a82d5', '9e6c2a872b32f2816a9332b82abcaa068bb4b806569fea3aee5e92e9f21f4b49'];
+const isAdmin = async k => { if (typeof k !== 'string') return false; try { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('skybreaker:' + k)); return ADMIN.includes([...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('')); } catch { return false; } };
 const KEY = 'skybreaker-piloten', COUNT = ['kills', 'low', 'wins', 'rockets', 'fooled', 'city', 'streak', 'hard', 'rounds'];
 const clean = s => String(s ?? '').replace(/[^\p{L}\p{N} _.\-!]/gu, '').trim().slice(0, 12);
 const fresh = name => ({ id: Math.random().toString(36).slice(2, 10), name, color: null, type: null, stats: Object.assign(Object.fromEntries(COUNT.map(k => [k, 0])), { maps: [] }) });
