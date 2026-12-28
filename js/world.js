@@ -106,7 +106,7 @@ for (let j = 0; j < V; j++) for (let i = 0; i < V; i++) {
   if (d < 260) { const c = d < 0 ? -16 : -16 + Math.pow(d / 60, 0.8) * 230; if (c < H[k]) { H[k] = c; CUT[k] *= 0.3; } }
 }
 
-  yield; setGrid(map.grid); TOWNS = yield* makeTowns(terrain, noise, rng, map);
+  yield; setGrid(map.grid, map.tile); TOWNS = yield* makeTowns(terrain, noise, rng, map);
   ARCHES = map.arches.map(([c, t]) => { const p = CANYONS[c].curve.getPointAt(t), d = CANYONS[c].curve.getTangentAt(t); return { x: p.x, y: 10, z: p.z, r: CANYONS[c].w + 42, tube: 17, tx: d.x, tz: d.z }; });
 }
 
@@ -360,5 +360,5 @@ export function mapImage() {
     const l = h < 34 ? 120 : 145 + Math.min(100, h * .2);
     im.data[o] = l; im.data[o + 1] = l * .80; im.data[o + 2] = l * .68; im.data[o + 3] = 235;
   }
-  g.putImageData(im, 0, 0); g.fillStyle = '#6b5a63'; for (const t of TOWNS) for (const [x, z] of copies(TOWNS, t, MAP.fill)) for (const b of t.boxes) if (!b.lift) g.fillRect((b.x + x - b.w / 2 + SIZE / 2) / CELL, (b.z + z - b.d / 2 + SIZE / 2) / CELL, b.w / CELL, b.d / CELL); return c;
+  g.putImageData(im, 0, 0); g.fillStyle = '#6b5a63'; for (const t of TOWNS) for (const [x, z] of copies(TOWNS, t, MAP.fill)) for (const b of t.boxes) if (!b.lift || b.w === b.d) g.fillRect((b.x + x - b.w / 2 + SIZE / 2) / CELL, (b.z + z - b.d / 2 + SIZE / 2) / CELL, b.w / CELL, b.d / CELL); return c;
 }
