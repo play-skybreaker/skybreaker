@@ -48,6 +48,7 @@ export class Clouds {
     this.data = noiseVolume(); const vol = new THREE.Data3DTexture(this.data, N, N, N); vol.format = THREE.RGBAFormat; vol.minFilter = vol.magFilter = THREE.LinearFilter; vol.wrapS = vol.wrapT = vol.wrapR = THREE.RepeatWrapping; vol.unpackAlignment = 4; vol.needsUpdate = true;
     const hh = new Uint16Array(V * V); for (let i = 0; i < hh.length; i++) hh[i] = THREE.DataUtils.toHalfFloat(heights[i]);
     const land = new THREE.DataTexture(hh, V, V, THREE.RedFormat, THREE.HalfFloatType); land.minFilter = land.magFilter = THREE.LinearFilter; land.unpackAlignment = 2; land.needsUpdate = true;
+    this.setLand = h => { for (let i = 0; i < hh.length; i++) hh[i] = THREE.DataUtils.toHalfFloat(h[i]); land.needsUpdate = true; }; // andere Karte
     this.rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
     const cam = { camW: { value: new THREE.Matrix4() }, lens: { value: new THREE.Vector2() }, eye: { value: new THREE.Vector3() } }, time = this.time = { value: 0 }; this.cam = cam;
     const vert = 'out vec2 s; void main(){ s = position.xy; gl_Position = vec4(position.xy, 0., 1.); }';

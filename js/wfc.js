@@ -1,7 +1,8 @@
 // Wave Function Collapse: Städte aus Kacheln und Nachbar-Regeln.
 // Jedes Feld könnte am Anfang jede Kachel sein. Immer das Feld mit der kleinsten Auswahl legt sich fest,
 // danach verlieren die Nachbarn alles, was nicht mehr dazu passt, und deren Nachbarn wieder. So wächst eine Stadt ohne Widersprüche.
-export const TILE = 28, GRID = 26, HALF = TILE * GRID / 2;
+export const TILE = 28; export let GRID = 26, HALF = TILE * GRID / 2;
+export function setGrid(n) { GRID = n; HALF = TILE * n / 2; }
 
 // Kanten im Uhrzeigersinn ab Norden. r Strasse, k Strassenrand, f Hauseingang, b Hausseite, p Park, n freies Land
 const FITS = { r: 'r', k: 'fbpn', f: 'k', b: 'bnpk', p: 'pkbn', n: 'npkb' };

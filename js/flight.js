@@ -2,10 +2,14 @@
 import * as THREE from './three.js';
 import { ground, archDist, EDGE, CEIL } from './world.js';
 
-export const JETS = { // drei Jet-Klassen
+export const JETS = { // drei Start-Jets, danach die verdienten
   pfeil:  { min: 92, cruise: 168, max: 235, burn: 368, pitch: 1.68, yaw: 1.26, burnTime: 4.8, refill: 7 },
   sturm:  { min: 85, cruise: 155, max: 215, burn: 340, pitch: 1.45, yaw: 1.08, burnTime: 4.5, refill: 8 },
   amboss: { min: 78, cruise: 142, max: 192, burn: 300, pitch: 1.22, yaw: .92, burnTime: 4.0, refill: 9 },
+  wespe:  { min: 96, cruise: 176, max: 250, burn: 390, pitch: 1.76, yaw: 1.32, burnTime: 5.4, refill: 6.5 },
+  taifun: { min: 88, cruise: 165, max: 230, burn: 362, pitch: 1.56, yaw: 1.16, burnTime: 5.2, refill: 7 },
+  koloss: { min: 80, cruise: 150, max: 206, burn: 322, pitch: 1.32, yaw: 1, burnTime: 4.8, refill: 7.5 },
+  blitz:  { min: 95, cruise: 178, max: 252, burn: 400, pitch: 1.72, yaw: 1.29, burnTime: 6, refill: 6 },
 };
 export const SPEC = JETS.sturm;
 const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1);
