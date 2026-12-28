@@ -1,5 +1,9 @@
 // Eingabe: Tastatur (WASD oder Pfeiltasten), Maustasten zum Schiessen und Touch. Liefert immer dasselbe Lenksignal.
-export const isTouch = matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches;
+// Nicht nach «any-pointer: fine» fragen: Samsung-Handys melden das wegen des S Pen und bekämen sonst keine Knöpfe
+const phone = navigator.maxTouchPoints > 0 && (/Android|iPhone|iPad|iPod|Mobile|Tizen/i.test(navigator.userAgent) || /Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+export let isTouch = phone || matchMedia('(pointer: coarse)').matches;
+/** Umschalten, sobald jemand anders spielt als erkannt: Finger zeigt die Knöpfe, Lenktaste blendet sie aus */
+function useTouch(on) { if (isTouch === on) return; isTouch = on; document.documentElement.classList.toggle('touch', on); keys.clear(); touch.x = touch.y = 0; touch.fire = touch.burn = touch.brake = false; }
 const keys = new Set(), touch = { x: 0, y: 0, burn: false, brake: false, fire: false }, axis = { x: 0, y: 0 };
 const LEFT = ['KeyA', 'ArrowLeft'], RIGHT = ['KeyD', 'ArrowRight'], UP = ['KeyW', 'ArrowUp'], DOWN = ['KeyS', 'ArrowDown'], STEER = [...LEFT, ...RIGHT, ...UP, ...DOWN];
 export const opts = { invert: false, sens: 1 };
@@ -12,7 +16,7 @@ export function init(pauseCb) {
     if (e.code === 'Escape' || e.code === 'KeyP') { if (!e.repeat) onPause(); return; }
     if (!active || e.ctrlKey || e.metaKey) return; // im Menü gehören die Tasten der Seite
     if (e.code === 'Space' || e.code === 'Enter' || STEER.includes(e.code)) e.preventDefault();
-    if (e.repeat) return; keys.add(e.code);
+    if (e.repeat) return; if (STEER.includes(e.code)) useTouch(false); keys.add(e.code);
     if (e.code === 'KeyQ') barrel = -1; if (e.code === 'KeyE') barrel = 1;
     if (e.code === 'KeyF' || e.code === 'Enter') missile = true; if (e.code === 'KeyC') flare = true;
   });
@@ -24,6 +28,7 @@ export function init(pauseCb) {
   });
   addEventListener('mouseup', e => { if (e.button === 0) keys.delete('Mouse'); });
   addEventListener('blur', () => { keys.clear(); touch.fire = touch.burn = touch.brake = false; if (active && !isTouch) onPause(true); });
+  addEventListener('pointerdown', e => { if (e.pointerType === 'touch') useTouch(true); }, true);
   addEventListener('contextmenu', e => e.preventDefault());
 }
 export function capture() { active = true; keys.clear(); axis.x = axis.y = 0; missile = flare = false; barrel = 0; document.activeElement?.blur?.(); }
