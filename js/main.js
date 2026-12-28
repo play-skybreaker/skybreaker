@@ -152,15 +152,15 @@ function showPlay() { $('solo').hidden = pref.play !== 'solo'; $('online').hidde
 /* ---------- Online-Raum ---------- */
 let busy = false, lobbyKey = '';
 const fail = t => { $('netErr').textContent = t || ''; };
-const keepRoom = s => { try { if (s && !onClaude()) sessionStorage.setItem('sky-room', JSON.stringify({ code: s.code, host: s.isHost, t: Date.now() })); else sessionStorage.removeItem('sky-room'); } catch { /* ohne Speicher geht es auch */ } };
-async function openRoom(code, back) {
-  if (busy || !pilots.me) return; busy = true; audio.unlock(); fail(''); $('create').disabled = $('join').disabled = true; $('netErr').textContent = code ? _t('Raum wird gesucht …') : _t('Raum wird erstellt …');
-  const s = new Session(pref, { map: id => { if (world.id === id && !loading) return true; loadMap(id); return false; }, round: c => launchGame({ id: s.uid, team: s.team, teams: c.mode === 'team', bots: 0 }), lobby: () => s === net && drawLobby(), note: t => { if (mode === 'fly') say(t, 2.5); }, wait: () => { if (busy) fail(_t('Der Host antwortet noch nicht. Er muss Skybreaker offen auf dem Bildschirm haben. Ich versuche es weiter …')); } });
-  s.cfg.map = world.id || pref.map; try { if (back) { net = s; await s.restore(code); } else if (code) { net = s; await s.join(code); } else { await s.create(); net = s; } fail(''); keepRoom(s); } catch (e) { s.leave(); if (net === s) net = null; if (mode === 'fly') toMenu(); fail(e.message); }
-  busy = false; $('create').disabled = $('join').disabled = false; lobbyKey = ''; drawLobby();
+const keepRoom = s => { try { if (s && !s.open && !onClaude()) sessionStorage.setItem('sky-room', JSON.stringify({ code: s.code, host: s.isHost, t: Date.now() })); else sessionStorage.removeItem('sky-room'); } catch { /* ohne Speicher geht es auch */ } };
+async function openRoom(code, back, open) {
+  if (busy || !pilots.me) return; busy = true; audio.unlock(); fail(''); $('create').disabled = $('join').disabled = $('fight').disabled = true; $('netErr').textContent = open ? _t('Gegner werden gesucht …') : code ? _t('Raum wird gesucht …') : _t('Raum wird erstellt …');
+  const s = new Session(pref, { map: id => { if (world.id === id && !loading) return true; loadMap(id); return false; }, round: c => { const g = launchGame({ id: s.uid, team: s.team, teams: c.mode === 'team', bots: 0 }); if (s.open) say(s.humans > 1 ? _t('{0} Spieler online', s.humans) : _t('Du bist der Erste. Bots kämpfen mit, bis jemand kommt.'), 5); return g; }, again: () => { if (busy || net !== s) return; s.leave(); net = null; openRoom(null, false, true); }, lobby: () => s === net && drawLobby(), note: t => { if (mode === 'fly') say(t, 2.5); }, wait: () => { if (busy) fail(_t('Der Host antwortet noch nicht. Er muss Skybreaker offen auf dem Bildschirm haben. Ich versuche es weiter …')); } });
+  s.cfg.map = world.id || pref.map; try { if (open) { net = s; await s.quick(); } else if (back) { net = s; await s.restore(code); } else if (code) { net = s; await s.join(code); } else { await s.create(); net = s; } fail(''); keepRoom(s); } catch (e) { s.leave(); if (net === s) net = null; if (mode === 'fly') toMenu(); fail(e.message); }
+  busy = false; $('create').disabled = $('join').disabled = $('fight').disabled = false; lobbyKey = ''; drawLobby();
 }
 function leaveRoom() { keepRoom(null); net?.leave(); net = null; lobbyKey = ''; drawLobby(); toMenu(); loadMap(pref.map); }
-$('create').onclick = () => openRoom(null); $('join').onclick = () => { const c = $('code').value.toUpperCase().replace(/[^A-Z0-9]/g, ''); if (c.length !== 4) return fail(_t('Der Code hat vier Zeichen.')); openRoom(c); };
+$('fight').onclick = () => openRoom(null, false, true); $('create').onclick = () => openRoom(null); $('join').onclick = () => { const c = $('code').value.toUpperCase().replace(/[^A-Z0-9]/g, ''); if (c.length !== 4) return fail(_t('Der Code hat vier Zeichen.')); openRoom(c); };
 $('code').onkeydown = e => { if (e.key === 'Enter') $('join').click(); }; $('leave').onclick = leaveRoom;
 $('copy').onclick = async () => { const link = codeOnly() ? net.code : location.href.split('#')[0] + '#' + net.code; try { await navigator.clipboard.writeText(link); $('copy').textContent = _t('Kopiert'); } catch { $('copy').textContent = _t('Bitte abtippen'); } setTimeout(() => $('copy').textContent = copyText(), 1800); };
 const copyText = () => codeOnly() ? _t('Code kopieren') : _t('Link kopieren'); $('copy').textContent = copyText();
@@ -168,14 +168,15 @@ $('swap').onclick = () => { net.team = 1 - net.team; if (me) me.team = net.team;
 $('startNet').onclick = () => { if (loading) return; audio.unlock(); net.startRound(); };
 for (const k of ['mode', 'fill', 'ndiff']) for (const e of document.querySelectorAll(`[name=${k}]`)) e.onchange = () => { if (net?.isHost) net.cfg = { ...net.cfg, [k === 'ndiff' ? 'diff' : k]: k === 'fill' ? +e.value : e.value }; };
 function drawLobby() {
+  if (net?.open && mode === 'end') put($('nextIn'), _t('Nächste Runde in {0} s', net.pause));
   const c = net?.cfg, list = net ? net.roster() : [], key = net && !busy ? JSON.stringify([list, c.mode, c.fill, c.diff, c.ph, c.map, net.isHost, net.trouble, net.link?.via]) : 'aus' + busy; if (key === lobbyKey) return; lobbyKey = key;
-  const inRoom = !!net && !busy; $('gate').hidden = inRoom; $('lobby').hidden = !inRoom; $('modeRow').hidden = $('tasksBox').hidden = $('mapRow').hidden = $('signOut').hidden = inRoom; for (const b of document.querySelectorAll('.lang')) b.hidden = inRoom; if (!inRoom) return;
+  const inRoom = !!net && !busy; $('gate').hidden = inRoom; $('lobby').hidden = !inRoom; $('modeRow').hidden = $('tasksBox').hidden = $('mapRow').hidden = $('signOut').hidden = inRoom; for (const b of document.querySelectorAll('.lang')) b.hidden = inRoom; if (!inRoom) return; $('lobby').classList.toggle('open', !!net.open);
   $('roomCode').textContent = net.code; $('players').replaceChildren(...list.map(p => { const li = document.createElement('li'), dot = document.createElement('i'); dot.style.background = hex(p.color); li.append(dot, `${p.name}${p.me ? _t(' (du)') : ''}, ${TYPES[p.type].name}${c.mode === 'team' ? ', Team ' + TEAM[p.team] : ''}${p.host ? ', Host' : ''}${p.away ? _t(', gerade weg') : ''}`); return li; }));
   for (const [k, v] of [['mode', c.mode], ['fill', c.fill], ['ndiff', c.diff], ['nmap', c.map]]) for (const e of document.querySelectorAll(`[name=${k}]`)) { e.checked = e.value === String(v); e.disabled = !net.isHost || k === 'nmap' && c.ph === 'play'; }
-  $('swap').hidden = c.mode !== 'team' || c.ph === 'play'; $('swap').textContent = _t('Zu Team {0} wechseln', TEAM[1 - net.team]); $('startNet').hidden = !net.isHost; $('waitNet').hidden = net.isHost; $('waitNet').textContent = net.trouble ? _t('Verbindung unterbrochen, wird wiederhergestellt …') : _t('Der Host startet die Runde.');
-  $('again').hidden = !net.isHost; $('via').textContent = net.link?.via || '';
+  $('swap').hidden = c.mode !== 'team' || c.ph === 'play'; $('swap').textContent = _t('Zu Team {0} wechseln', TEAM[1 - net.team]); $('startNet').hidden = !net.isHost; $('waitNet').hidden = net.isHost && !net.open; $('waitNet').textContent = net.trouble ? _t('Verbindung unterbrochen, wird wiederhergestellt …') : net.open ? _t('Gleich geht es los …') : _t('Der Host startet die Runde.');
+  $('again').hidden = !net.isHost || !!net.open; $('via').textContent = net.link?.via || '';
 }
-available().then(a => { $('net').textContent = a.text; $('net').className = a.ok ? 'ok' : 'no'; if (!a.ok) $('create').disabled = $('join').disabled = true; });
+available().then(a => { $('net').textContent = a.text; $('net').className = a.ok ? 'ok' : 'no'; if (!a.ok) $('create').disabled = $('join').disabled = $('fight').disabled = true; });
 { const h = location.hash.slice(1).toUpperCase(); if (/^[A-Z0-9]{4}$/.test(h)) { $('code').value = h; pref.play = 'online'; for (const e of document.querySelectorAll('[name=play]')) e.checked = e.value === 'online'; } }
 { // Seite wurde neu geladen, während man in einem Raum war
   let k = null; try { k = JSON.parse(sessionStorage.getItem('sky-room')); } catch { /* nichts gemerkt */ }
@@ -188,7 +189,7 @@ let lock = null; const stayOn = async () => { try { if (net && !document.hidden 
 setInterval(() => { if (net && !busy && !net.closed) keepRoom(net); }, 20000);
 
 $('go').onclick = () => newGame(true); $('free').onclick = () => newGame(false); $('resume').onclick = resume; $('quit').onclick = () => net ? leaveRoom() : toMenu();
-$('again').onclick = () => net ? $('startNet').click() : newGame(true); $('toMenu').onclick = toMenu;
+$('again').onclick = () => net ? $('startNet').click() : newGame(true); $('toMenu').onclick = () => net?.open ? leaveRoom() : toMenu();
 const drawMute = () => { $('mute').setAttribute('aria-pressed', audio.isMuted()); $('mute').textContent = audio.isMuted() ? _t('Ton aus') : _t('Ton an'); };
 const toggleMute = () => { audio.unlock(); audio.setMuted(!audio.isMuted()); pref.muted = audio.isMuted(); save(); drawMute(); }; $('mute').onclick = e => { toggleMute(); e.currentTarget.blur(); };
 audio.setMuted(!!pref.muted); drawMute(); addEventListener('keydown', e => { if (e.code === 'KeyM' && !e.repeat && !e.target.matches?.('input')) toggleMute(); });
@@ -237,7 +238,7 @@ function finish() {
   const won = me.kills > 0 && (game.teams ? me.team === (t0 > t1 ? 0 : 1) && t0 !== t1 : p === 1 && (top === 1 || r[1].deaths !== me.deaths)), bots = r.filter(f => f.isBot).length, hard = (net ? net.cfg.diff : pref.diff) === 'schwer' && bots >= 3;
   logbook(s => { s.rounds++; if (!s.maps.includes(world.id)) s.maps.push(world.id); if (won) { s.wins++; if (hard) s.hard++; } }); pilots.save();
   $('earned').replaceChildren(...earned.map(t => { const li = document.createElement('li'); li.textContent = t; return li; })); earned = [];
-  $('result').textContent = game.teams ? (t0 === t1 ? _t('Unentschieden, {0} : {1}', t0, t1) : _t('Team {0} gewinnt {1} : {2}', TEAM[t0 > t1 ? 0 : 1], Math.max(t0, t1), Math.min(t0, t1))) : p === 1 ? (top > 1 && r[1].deaths === me.deaths ? _t('Unentschieden an der Spitze') : _t('Sieg!')) : _t('Platz {0} von {1}', p, r.length); table($('final'), r.map((f, i) => [f, i + 1, true])); $('toMenu').textContent = net ? _t('Zur Lobby') : _t('Zum Menü'); $('again').textContent = net ? _t('Nächste Runde') : _t('Nochmal'); $('again').hidden = !!net && !net.isHost; setMode('end');
+  $('result').textContent = game.teams ? (t0 === t1 ? _t('Unentschieden, {0} : {1}', t0, t1) : _t('Team {0} gewinnt {1} : {2}', TEAM[t0 > t1 ? 0 : 1], Math.max(t0, t1), Math.min(t0, t1))) : p === 1 ? (top > 1 && r[1].deaths === me.deaths ? _t('Unentschieden an der Spitze') : _t('Sieg!')) : _t('Platz {0} von {1}', p, r.length); table($('final'), r.map((f, i) => [f, i + 1, true])); $('nextIn').hidden = !net?.open; $('toMenu').textContent = net?.open ? _t('Verlassen') : net ? _t('Zur Lobby') : _t('Zum Menü'); $('again').textContent = net ? _t('Nächste Runde') : _t('Nochmal'); $('again').hidden = !!net && (!net.isHost || !!net.open); setMode('end');
 }
 
 /* ---------- Anzeige ---------- */
