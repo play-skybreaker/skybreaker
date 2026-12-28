@@ -29,7 +29,7 @@ export class Session {
     const t0 = performance.now(), max = this.link.search ? 28000 : 8000; let next = t0 + 3000, now;
     while ((now = performance.now()) - t0 < max && !this.synced && !this.closed) { await new Promise(r => setTimeout(r, 100)); if (now > next && this.link.search) { next = now + 2000; this.link.search(); if (now - t0 > 5000) this.h.wait?.(); } }
     if (this.closed) throw new Error('Abgebrochen.');
-    if (!this.synced) { const l = this.link; this.leave(); throw new Error(l.conns?.size ? 'Ihr habt verschiedene Fassungen. Ladet beide die Seite neu und erstellt einen neuen Raum.'
+    if (!this.synced) { const l = this.link; this.leave(); throw new Error(l.conns?.size || l.relay?.members.size ? 'Ihr habt verschiedene Fassungen. Ladet beide die Seite neu und erstellt einen neuen Raum.'
       : l.answered ? 'Raum gefunden, aber eure Netze lassen keine direkte Verbindung zu. Geht beide ins gleiche WLAN oder probiert ein anderes Netz, zum Beispiel einen Hotspot.'
       : `Kein offener Raum mit dem Code ${code} gefunden. Der Host muss Skybreaker offen auf dem Bildschirm haben. Sonst soll er einen neuen Raum erstellen.`); }
     if (this.peers.size >= 8) { this.leave(); throw new Error('Der Raum ist voll.'); }
@@ -63,7 +63,7 @@ export class Session {
     if (!d || d.v !== 3 || typeof d.u !== 'string' || !/^[a-z0-9]{6}$/.test(d.u) || d.u === this.uid) return;
     let q = this.peers.get(d.u); if (!q) { q = { uid: d.u, seq: 0, eid: -1, off: null, delay: 120, clock: -1 }; this.peers.set(d.u, q); }
     if (d.q <= q.seq) return;
-    this.byLink.set(key, q); q.gone = 0; q.seq = num(d.q, 0, 1e12); q.at = performance.now(); q.name = clean(d.n); q.color = Math.round(num(d.c, 0, 0xffffff, 0xffffff)); q.type = TYPES[d.k] ? d.k : 'sturm'; q.team = d.m === 1 ? 1 : 0; q.he = num(d.h, 0, 1e6); q.away = !!d.a; q.rid = num(d.r, 0, 1e6); this.maxHe = Math.max(this.maxHe, q.he);
+    this.byLink.set(key, q); q.gone = 0; q.min = key[0] === 'r' ? 200 : 100; /* über den Umweg kommen Pakete seltener: mehr Puffer */ q.seq = num(d.q, 0, 1e12); q.at = performance.now(); q.name = clean(d.n); q.color = Math.round(num(d.c, 0, 0xffffff, 0xffffff)); q.type = TYPES[d.k] ? d.k : 'sturm'; q.team = d.m === 1 ? 1 : 0; q.he = num(d.h, 0, 1e6); q.away = !!d.a; q.rid = num(d.r, 0, 1e6); this.maxHe = Math.max(this.maxHe, q.he);
     if (d.g && typeof d.g === 'object') { q.cfg = { ph: ['lobby', 'play', 'end'].includes(d.g.ph) ? d.g.ph : 'lobby', rid: num(d.g.rid, 0, 1e6), left: num(d.g.left, 0, W.round), mode: d.g.mode === 'team' ? 'team' : 'ffa', fill: num(d.g.fill, 0, 8), diff: ['leicht', 'mittel', 'schwer'].includes(d.g.diff) ? d.g.diff : 'mittel' }; q.cfgAt = q.at; if (q.he > 0) this.synced = true; }
     q.packs = Array.isArray(d.f) ? d.f.slice(0, 9).filter(a => Array.isArray(a) && a.length >= 19 && (a[0] === q.uid || /^b[0-7]$/.test(a[0]))) : [];
     const g = this.game, live = g && q.rid === this.rid && !q.away;
@@ -117,10 +117,10 @@ export class Session {
         j.pos.copy(s.p).multiplyScalar(2 * u3 - 3 * u2 + 1).addScaledVector(s.v, h * (u3 - 2 * u2 + u)).addScaledVector(n.p, 3 * u2 - 2 * u3).addScaledVector(n.v, h * (u3 - u2));
         j.q.copy(s.q).slerp(n.q, u); j.vel.lerpVectors(s.v, n.v, u); j.sx = s.sx + (n.sx - s.sx) * u; j.sy = s.sy + (n.sy - s.sy) * u;
         const same = n.roll * s.roll >= 0 && Math.abs(n.roll) >= Math.abs(s.roll); this.roll(j, same ? s.roll + (n.roll - s.roll) * u : s.roll);
-        q.delay = Math.max(100, q.delay - dt * 3);
+        q.delay = q.delay < q.min ? Math.min(q.min, q.delay + dt * 160) : Math.max(q.min, q.delay - dt * 3);
       } else { // nichts Neues da: kurz weiterfliegen lassen und Puffer vergrössern
         const e = Math.max(0, Math.min(.35, (T - s.t) / 1000)); A.copy(s.p).addScaledVector(s.v, e); j.pos.lerp(A, 1 - Math.exp(-25 * dt)); j.q.slerp(s.q, 1 - Math.exp(-20 * dt)); j.vel.copy(s.v); j.sx = s.sx; j.sy = s.sy; this.roll(j, s.roll);
-        if (T > s.t + 15 && now - q.at < 600) q.delay = Math.min(320, q.delay + dt * 160);
+        if (T > s.t + 15 && now - q.at < 600) q.delay = Math.min(q.min + 220, q.delay + dt * 160);
       }
       const L = b[Math.min(b.length - 1, i + 1)].fl; j.speed = j.vel.length(); j.burning = !!(L & BURN); j.braking = !!(L & BRAKE); f.firing = !!(L & FIRE) && !f.dead; f.stale = now - q.at > 1200;
       j.bank += (-j.sx * 1.2 - j.bank) * (1 - Math.exp(-6 * dt)); j.spray = j.pos.y < 12;
