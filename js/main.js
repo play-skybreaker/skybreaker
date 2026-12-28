@@ -2,7 +2,7 @@
 import * as THREE from './three.js';
 import { MAPS } from './maps.js';
 import { Pilots, TASKS } from './pilot.js';
-import { buildWorld, ground, terrain, mapImage, SIZE, EDGE } from './world.js';
+import { buildWorld, ground, terrain, mapImage, SIZE, EDGE, CEIL } from './world.js';
 import { newJet, step, SPEC } from './flight.js';
 import { Game, W, TYPES } from './combat.js';
 import { Session } from './session.js';
@@ -64,7 +64,7 @@ function tuneQuality(ms) { // zu langsam: weniger Pixel; dauerhaft flüssig: lan
 }
 
 /* ---------- Spielzustand ---------- */
-const menuJet = () => { let y = 0; for (let t = 0; t < 1500; t += 40) y = Math.max(y, ground(1100 - Math.sin(.6) * t, 3300 - Math.cos(.6) * t)); return newJet(1100, Math.max(420, y + 200), 3300, .6); };
+const menuJet = () => { if (CEIL < 1000) { const j = newJet(0, 560, 1300, .3); j.free = true; return j; } /* über der Stadt kreisen */ let y = 0; for (let t = 0; t < 1500; t += 40) y = Math.max(y, ground(1100 - Math.sin(.6) * t, 3300 - Math.cos(.6) * t)); return newJet(1100, Math.max(420, y + 200), 3300, .6); };
 let mode = 'menu', jet = menuJet(), shake = 0, time = 0;
 const camPos = new THREE.Vector3(), camQ = new THREE.Quaternion(), v = new THREE.Vector3(), w = new THREE.Vector3(), m4 = new THREE.Matrix4(); let camBack = 22, fov = 66;
 function snapCamera() { camQ.copy(jet.q); camBack = 22; }
@@ -282,7 +282,7 @@ function drawHud(inp, dt) {
 /* ---------- Ablauf ---------- */
 function menuPilot() { // Jet kreist hinter dem Menü über dem Meer
   let top = 0; for (let t = 0; t < 5; t += .5) top = Math.max(top, ground(jet.pos.x + jet.vel.x * t, jet.pos.z + jet.vel.z * t));
-  f0.set(0, 0, -1).applyQuaternion(jet.q); return { x: .22, y: Math.max(-.4, Math.min(.6, (top + 190 - jet.pos.y) / 160 - f0.y * 2)), sx: 0, sy: 0 };
+  f0.set(0, 0, -1).applyQuaternion(jet.q); return { x: .22, y: Math.max(-.4, Math.min(.6, ((jet.free ? 560 : top + 190) - jet.pos.y) / 160 - f0.y * 2)), sx: 0, sy: 0 };
 }
 let lowM = 0;
 function tick(dt) {
@@ -291,7 +291,7 @@ function tick(dt) {
   else if (mode === 'fly' || mode === 'pause' && net) {
     if (mode === 'fly') { inp = input.read(dt); if (!input.isTouch && $('aid').checked) help(game, me, inp); } else if (jet.warn) inp.y = 1; net?.apply(dt); const n = Math.ceil(dt * 40); for (let i = 0; i < n && !game.over; i++) { game.step(dt / n, inp); inp.missile = inp.flare = false; }
     jet = me.jet;
-    if (mode === 'fly' && !me.dead && jet.pos.y - Math.max(0, ground(jet.pos.x, jet.pos.z)) < 40) { lowM += jet.speed * dt; if (lowM > 250) { const m = lowM; lowM = 0; logbook(s => { s.low += m; }); } } // Tiefflug
+    if (mode === 'fly' && !me.dead && jet.pos.y - Math.max(0, ground(jet.pos.x, jet.pos.z, jet.pos.y)) < 40) { lowM += jet.speed * dt; if (lowM > 250) { const m = lowM; lowM = 0; logbook(s => { s.low += m; }); } } // Tiefflug
   }
   if (game) for (const f of game.fighters) {
     const m = models.get(f), j = f.jet; if (!m || !j) continue; if (!f.dead) m.visible = !(f.protect > 0 && Math.sin(time * 28) > .6);
