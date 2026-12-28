@@ -102,7 +102,7 @@ claude-share{--claude-color:#ffe9cf;--claude-height:44px;margin-left:-10px}
 #menu h3{margin:18px 0 8px;font-size:18px;color:#ffc58a}.tasks{list-style:none;margin:0;padding:0;font-size:16px}.tasks li{display:grid;grid-template-columns:1fr auto;gap:3px 14px;padding:5px 0}.tasks b{font-variant-numeric:tabular-nums;white-space:nowrap}.tasks i{grid-column:1/-1;height:6px;border-radius:2px;background:linear-gradient(var(--coral),var(--coral)) 0/calc(var(--p)*100%) 100% no-repeat,#ffe9cf33}.tasks .done{color:#a6e8b0}.tasks .done i{background:#7be08a}
 #login .big{min-height:48px}#newName{width:190px}#oldCode,#adminCode{width:220px}#loginErr{margin-top:10px;font-weight:700;color:#ffc58a}#codeText{display:block;width:100%;margin-top:10px;border:2px solid var(--cream);border-radius:4px;background:#2a123899;color:#fff;font:14px monospace;user-select:text;-webkit-user-select:text}.out .opts{display:none}
 #earned{list-style:none;margin:0 0 18px;padding:0;font-size:18px;font-weight:700;color:#a6e8b0}
-.touch .pc,html:not(.touch) .mob{display:none}
+.touch .pc,html:not(.touch) .mob,#lobby.open :is(.code,fieldset,#startNet,#keep){display:none}
 @media(max-width:760px) and (orientation:portrait){#menu{background:#2a1238a8}}
 @media(max-height:480px){h1{font-size:52px}#menu p{margin:6px 0 10px;font-size:16px}#menu{justify-content:flex-start}dl{margin:12px 0 6px;font-size:14px;gap:2px 14px}#menu{align-items:flex-start;padding-block:16px}}
 </style>
@@ -124,7 +124,7 @@ claude-share{--claude-color:#ffe9cf;--claude-height:44px;margin-left:-10px}
       <div class="row"><button class="big" id="go">Kampf starten</button><button class="big alt" id="free">Freiflug</button></div>
     </div>
     <div id="online">
-      <div id="gate"><div class="row"><button class="big" id="create">Raum erstellen</button><span class="join"><input type="text" id="code" maxlength="4" placeholder="Code" aria-label="Raumcode" autocomplete="off" autocapitalize="characters" spellcheck="false"><button class="big alt" id="join">Beitreten</button></span></div><div id="netErr" role="alert"></div><span id="net">Online-Verbindung wird geprüft …</span></div>
+      <div id="gate"><div class="row"><button class="big" id="fight">Open Fight</button></div><p>Sofort gegen echte Spieler, ohne Code. Freie Plätze füllen Bots. Alle sehen deinen Pilotennamen, nimm also nicht deinen echten.</p><h3>Mit Freunden</h3><div class="row"><button class="big alt" id="create">Raum erstellen</button><span class="join"><input type="text" id="code" maxlength="4" placeholder="Code" aria-label="Raumcode" autocomplete="off" autocapitalize="characters" spellcheck="false"><button class="big alt" id="join">Beitreten</button></span></div><div id="netErr" role="alert"></div><span id="net">Online-Verbindung wird geprüft …</span></div>
       <div id="lobby" hidden>
         <div class="code"><span>Raum</span><b id="roomCode"></b><button class="big alt" id="copy">Code kopieren</button></div>
         <ul id="players"></ul>
@@ -157,7 +157,7 @@ claude-share{--claude-color:#ffe9cf;--claude-height:44px;margin-left:-10px}
   </details>
   <claude-share></claude-share>
 </div></div>
-<div id="end" hidden><div><h2 id="result"></h2><table><thead><tr><th></th><th>Pilot</th><th>Abschüsse</th><th>Verluste</th><th>Treffer</th></tr></thead><tbody id="final"></tbody></table><ul id="earned"></ul><div class="row"><button class="big" id="again">Nochmal</button><button class="big alt" id="toMenu">Zum Menü</button></div></div></div>
+<div id="end" hidden><div><h2 id="result"></h2><p id="nextIn" hidden></p><table><thead><tr><th></th><th>Pilot</th><th>Abschüsse</th><th>Verluste</th><th>Treffer</th></tr></thead><tbody id="final"></tbody></table><ul id="earned"></ul><div class="row"><button class="big" id="again">Nochmal</button><button class="big alt" id="toMenu">Zum Menü</button></div></div></div>
 <button id="mute" aria-pressed="false">Ton an</button>
 <div id="turn">Dreh dein Handy ins Querformat.</div>
 <div id="load">Inseln werden gebaut …</div>
