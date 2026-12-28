@@ -42,7 +42,7 @@ export class Session {
   flush() {
     const now = performance.now(), g = this.game;
     for (const e of this.hits.values()) this.ev.push({ t: now, e: [++this.eid, ...e] }); this.hits.clear(); this.ev = this.ev.filter(x => now - x.t < 1500);
-    const d = { v: 2, q: ++this.seq, u: this.uid, n: this.p.name, c: this.p.color, k: this.p.type, m: this.team, h: this.he, a: this.away ? 1 : 0, r: g ? this.rid : 0, t: g ? Math.round(g.clock * 1000) : 0, f: [], e: this.ev.map(x => x.e) };
+    const d = { v: 3, q: ++this.seq, u: this.uid, n: this.p.name, c: this.p.color, k: this.p.type, m: this.team, h: this.he, a: this.away ? 1 : 0, r: g ? this.rid : 0, t: g ? Math.round(g.clock * 1000) : 0, f: [], e: this.ev.map(x => x.e) };
     if (this.hosting) d.g = { ...this.cfg, left: g ? r1(g.time) : 0 };
     if (g && !this.away) for (const f of g.fighters) if (f.local) d.f.push(this.pack(f));
     while (d.e.length && JSON.stringify(d).length > 3700) d.e.shift();
@@ -51,7 +51,7 @@ export class Session {
 
   /* ---------- Empfangen (alles prüfen, nichts blind übernehmen) ---------- */
   receive(key, d) {
-    if (!d || d.v !== 2 || typeof d.u !== 'string' || !/^[a-z0-9]{6}$/.test(d.u) || d.u === this.uid) return;
+    if (!d || d.v !== 3 || typeof d.u !== 'string' || !/^[a-z0-9]{6}$/.test(d.u) || d.u === this.uid) return;
     let q = this.peers.get(d.u); if (!q) { q = { uid: d.u, seq: 0, eid: -1, off: null, delay: 120, clock: -1 }; this.peers.set(d.u, q); }
     if (d.q <= q.seq) return;
     this.byLink.set(key, q); q.gone = 0; q.seq = num(d.q, 0, 1e12); q.at = performance.now(); q.name = clean(d.n); q.color = Math.round(num(d.c, 0, 0xffffff, 0xffffff)); q.type = TYPES[d.k] ? d.k : 'sturm'; q.team = d.m === 1 ? 1 : 0; q.he = num(d.h, 0, 1e6); q.away = !!d.a; q.rid = num(d.r, 0, 1e6); this.maxHe = Math.max(this.maxHe, q.he);

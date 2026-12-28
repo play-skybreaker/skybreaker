@@ -4,8 +4,9 @@ import { SUN, SUN_COLOR, SKY_GLSL, AIR_U, setTime } from './atmo.js';
 import { Clouds } from './clouds.js';
 import { erode } from './erosion.js';
 import { skyEnvironment, grainShared } from './pbr.js';
+import { makeTowns, roofAt, inTown, streetMap, buildCity } from './city.js';
 import { Probe, LAYER } from './probe.js';
-import { splatMaps, splatMaterial, shadeU, LIGHT } from './splat.js';
+import { splatMaps, splatMaterial, shadeU, streetU, townU, LIGHT } from './splat.js';
 
 export const SIZE = 10000, N = 500, CELL = SIZE / N, EDGE = 4300, CEIL = 1700;
 
@@ -105,13 +106,18 @@ for (let j = 0; j < V; j++) for (let i = 0; i < V; i++) {
 }
 
 /** Geländehöhe, exakt auf den sichtbaren Dreiecken */
-export function ground(x, z) {
+export function terrain(x, z) {
   const fx = (x + SIZE / 2) / CELL, fz = (z + SIZE / 2) / CELL, i = Math.floor(fx), j = Math.floor(fz);
   if (i < 0 || j < 0 || i >= N || j >= N) return -40;
   const u = fx - i, v = fz - j, k = j * V + i, a = H[k], b = H[k + 1], c = H[k + V], d = H[k + V + 1];
   if ((i + j) & 1) return u + v < 1 ? a + (b - a) * u + (c - a) * v : d + (c - d) * (1 - u) + (b - d) * (1 - v);
   return u > v ? a + (b - a) * u + (d - b) * v : a + (d - c) * u + (c - a) * v;
 }
+
+/* ---------- Städte (Wave Function Collapse) ---------- */
+export const TOWNS = makeTowns(terrain, noise, rng);
+/** Höhe des Hindernisses: Gelände oder Hausdach */
+export const ground = (x, z) => Math.max(terrain(x, z), roofAt(TOWNS, x, z));
 
 /* ---------- Felsbögen über den Schluchten ---------- */
 export const ARCHES = [[0, 0.30], [0, 0.66], [1, 0.62], [2, 0.55], [3, 0.42], [4, 0.55], [5, 0.50]].map(([c, t]) => {
@@ -169,6 +175,7 @@ export function buildWorld(scene, renderer, detail = true) {
   }));
   sky.frustumCulled = false; sky.renderOrder = -10; scene.add(sky); sky.layers.enable(LAYER);
 
+  const streets = streetMap(TOWNS); streetU.value = streets; townU.value = [0, 1, 2, 3].map(i => TOWNS[i] ? new THREE.Vector2(TOWNS[i].cx, TOWNS[i].cz) : new THREE.Vector2(1e6, 1e6));
   const maps = splatMaps(V, CELL, SIZE, H, RAIN, CUT, noise), fine = splatMaterial(true, maps, V, CELL, SIZE), plain = splatMaterial(false, maps, V, CELL, SIZE), mat = detail ? fine : plain, land = [];
   const col = new THREE.Color();
   const CH = 50, L = 255 / LIGHT;
@@ -278,17 +285,21 @@ export function buildWorld(scene, renderer, detail = true) {
   const R = rng(7), spots = [];
   for (let tries = 0; tries < 60000 && spots.length < 3200; tries++) {
     const x = (R() - .5) * 9000, z = (R() - .5) * 9000, h = ground(x, z);
-    if (h < 14 || h > 330 || noise(x / 170, z / 170) < 0.48) continue;
+    if (h < 14 || h > 330 || noise(x / 170, z / 170) < 0.48 || inTown(TOWNS, x, z)) continue;
     if (Math.abs(ground(x + 12, z) - h) > 8 || Math.abs(ground(x, z + 12) - h) > 8) continue;
     spots.push([x, h, z]);
   }
+  for (const t of TOWNS) for (const [x, z] of t.trees) spots.push([x, terrain(x, z), z, .42]); // Gärten und Parks
   const tree = new THREE.InstancedMesh(new THREE.ConeGeometry(6, 20, 5).translate(0, 8, 0), new THREE.MeshStandardMaterial({ flatShading: true, roughness: 0.95, envMapIntensity: 0.8 }), spots.length);
   const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), S = new THREE.Vector3(), P = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0);
-  spots.forEach(([x, h, z], i) => {
-    const s = 0.7 + R() * 0.9; M.compose(P.set(x, h - 1, z), Q.setFromAxisAngle(Y, R() * 6), S.set(s, s * (0.9 + R() * .5), s)); tree.setMatrixAt(i, M);
+  spots.forEach(([x, h, z, small], i) => {
+    const s = (0.7 + R() * 0.9) * (small ?? 1); M.compose(P.set(x, h - 1, z), Q.setFromAxisAngle(Y, R() * 6), S.set(s, s * (0.9 + R() * .5), s)); tree.setMatrixAt(i, M);
     tree.setColorAt(i, col.set(R() < .12 ? 0xc9703f : 0x4f6b3e).multiplyScalar(.75 + R() * .5));
   });
   tree.frustumCulled = false; scene.add(tree); tree.layers.enable(LAYER);
+
+  /* Städte */
+  const city = buildCity(scene, TOWNS, time); for (const m of city.meshes) m.layers.enable(LAYER);
 
   /* Wolken */
   const puffs = [], CR = rng(21);
@@ -308,8 +319,8 @@ export function buildWorld(scene, renderer, detail = true) {
     /** Tageszeit: Himmel, Licht, Spiegelungen und Schatten passen immer zusammen */
     setTime(name) {
       const T = setTime(name); sun.color.copy(SUN_COLOR); sun.intensity = T.light; sun.position.copy(SUN); hemi.color.set(T.hemi[0]); hemi.groundColor.set(T.hemi[1]); hemi.intensity = T.hemi[2]; fill.color.set(T.fill[0]); fill.intensity = T.fill[1];
-      shadeU.value.set(T.shade); cloud.material.color.set(T.puff[0]); cloud.material.emissive.set(T.puff[1]); castShadows();
-      skyEnv?.dispose(); skyEnv = skyEnvironment(renderer, SKY_GLSL, AIR_U); for (const m of [fine, plain, tree.material]) m.envMap = skyEnv.texture; // Landschaft: Himmelslicht, abgedunkelt nach freier Sicht zum Himmel (splat.js)
+      shadeU.value.set(T.shade); streets.cast(); city.lights(T.lamps); cloud.material.color.set(T.puff[0]); cloud.material.emissive.set(T.puff[1]); castShadows();
+      skyEnv?.dispose(); skyEnv = skyEnvironment(renderer, SKY_GLSL, AIR_U); for (const m of [fine, plain, tree.material, ...city.meshes.map(m => m.material)]) m.envMap = skyEnv.texture; // Landschaft: Himmelslicht, abgedunkelt nach freier Sicht zum Himmel (splat.js)
     },
     setDetail(on) { for (const m of land) m.material = on ? fine : plain; }, // feine Körnung an/aus
     /** Volumenwolken an/aus; ohne sie erscheinen die einfachen Wolken */
@@ -333,5 +344,5 @@ export function mapImage() {
     const l = h < 34 ? 120 : 145 + Math.min(100, h * .2);
     im.data[o] = l; im.data[o + 1] = l * .80; im.data[o + 2] = l * .68; im.data[o + 3] = 235;
   }
-  g.putImageData(im, 0, 0); return c;
+  g.putImageData(im, 0, 0); g.fillStyle = '#6b5a63'; for (const t of TOWNS) for (const b of t.boxes) g.fillRect((b.x - b.w / 2 + SIZE / 2) / CELL, (b.z - b.d / 2 + SIZE / 2) / CELL, b.w / CELL, b.d / CELL); return c;
 }

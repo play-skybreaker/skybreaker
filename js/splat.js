@@ -2,6 +2,7 @@
 // Eine Karte sagt an jeder Stelle, wie viel wovon liegt; am Rand setzt sich durch, was höher herausragt.
 import * as THREE from './three.js';
 import { grainShared } from './pbr.js';
+import { HALF } from './wfc.js';
 
 const n = 256, TAU = 6.283185307;
 /** Oberflächen: R,G = Gefälle, B = Höhe, A = Farbton. Alle kacheln nahtlos. */
@@ -59,14 +60,15 @@ const C = (k, t) => `mix(${v3(PAL[k][0])}, ${v3(PAL[k][1])}, ${t})`;
 /** Material fürs Gelände. Die Eckfarbe ist nur noch Licht (Schatten, Rinnen, Facetten), geteilt durch LIGHT. */
 export const LIGHT = 1.7;
 let tex;
+export const streetU = { value: null }, townU = { value: null }; // Strassenkarte und Mittelpunkte der Städte (city.js)
 export const shadeU = { value: new THREE.Color() }; // Farbton im Schlagschatten
 export function splatMaterial(detail, maps, V, CELL, SIZE) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: .9, metalness: 0, envMapIntensity: 1.05 });
   m.onBeforeCompile = s => {
-    Object.assign(s.uniforms, { splatA: { value: maps[0] }, splatB: { value: maps[1] }, grain: { value: grainShared() }, shadeU }); if (detail) s.uniforms.ground = { value: tex ||= layers() };
+    Object.assign(s.uniforms, { splatA: { value: maps[0] }, splatB: { value: maps[1] }, grain: { value: grainShared() }, shadeU, streetU, townU }); if (detail) s.uniforms.ground = { value: tex ||= layers() };
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW;').replace('#include <project_vertex>', '#include <project_vertex>\nvW = (modelMatrix * vec4(transformed, 1.)).xyz;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-      varying vec3 vW; uniform sampler2D splatA, splatB, grain; uniform vec3 shadeU; float gR = .9, gF = 0., gO = 1.; vec3 gN = vec3(0.);
+      varying vec3 vW; uniform sampler2D splatA, splatB, grain; uniform vec3 shadeU; uniform sampler2D streetU; uniform vec2 townU[4]; float gR = .9, gF = 0., gO = 1.; vec3 gN = vec3(0.);
       ${detail ? `uniform mediump sampler2DArray ground;
       // Zwei Kachelgrössen übereinander, damit sich nichts sichtbar wiederholt
       vec4 lay2(vec2 p, vec2 dx, vec2 dy){ vec4 a = textureGrad(ground, vec3(p, 5.), dx, dy), b = textureGrad(ground, vec3(p * .27 + .31, 5.), dx * .27, dy * .27); return vec4(a.xy - .5 + (b.xy - .5) * 1.1, mix(a.zw, b.zw, .5)); }
@@ -106,7 +108,11 @@ export function splatMaterial(detail, maps, V, CELL, SIZE) {
         gN = vec3(Ls.x, 0., Ls.y) * a.x * .5 + vec3(Lg.x, 0., Lg.y) * a.y * .9 + vec3(Lc.x, 0., Lc.y) * a.z * 1.2 + vec3(Lw.x, 0., Lw.y) * a.w * .6 + vec3(Le.x, 0., Le.y) * b.x + nR * b.y * 1.25;
         float shore = smoothstep(6.5, 1.5, vW.y + (hh - .5) * 2.), wet = max(shore, B.y * smoothstep(.75, .35, hh * .6 + .2)); // Nässe sammelt sich in Vertiefungen
         c *= 1. - wet * .38; gR = mix(gR, .34, wet * .8); c = mix(c, ${v3(0x3f6f86)}, smoothstep(.45, .95, B.y) * .6); c = mix(c, ${v3(0x3c6f78)}, smoothstep(1., -3., vW.y));
-        diffuseColor.rgb *= c * mix(vec3(1.), shadeU, B4.w * .75) * vColor.rgb * ${LIGHT.toFixed(2)}; }`)
+        // Strassen, Höfe und Gebäudeschatten
+        float dim = B4.w; for (int i = 0; i < 4; i++) { vec2 q = vW.xz - townU[i]; if (max(abs(q.x), abs(q.y)) < ${(HALF - 1).toFixed(1)}) {
+          vec4 t = textureGrad(streetU, (q / ${(HALF * 2).toFixed(1)} + .5 + vec2(i & 1, i >> 1)) * .5, dFdx(vW.xz) / ${(HALF * 4).toFixed(1)}, dFdy(vW.xz) / ${(HALF * 4).toFixed(1)}); float wear = .82 + mid * .36, m = max(t.r, t.b);
+          c = mix(c, vec3(.42, .38, .35) * wear, t.b * .9); c = mix(c, vec3(.075, .075, .085) * wear * 1.15, t.r); c = mix(c, vec3(.80, .74, .60), t.g * .85); gR = mix(gR, .82, m); gN *= 1. - m * .85; dim = max(dim, t.a * .95); } }
+        diffuseColor.rgb *= c * mix(vec3(1.), shadeU, dim * .75) * vColor.rgb * ${LIGHT.toFixed(2)}; }`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(gR, .08, 1.);')
       // Umgebungslicht: verdeckter Himmel fehlt, dafür kommt Licht von den Nachbarwänden zurück
       .replace('#include <aomap_fragment>', 'reflectedLight.indirectDiffuse *= mix(vec3(.24) + diffuseColor.rgb * .9, vec3(1.), gO); reflectedLight.indirectSpecular *= gO;')
