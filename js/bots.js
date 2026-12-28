@@ -64,7 +64,7 @@ export class Bot {
 
     // Am Kartenrand rechtzeitig umkehren
     const R = Math.hypot(j.pos.x, j.pos.z); if (R > EDGE - 250) d.lerp(l.set(-j.pos.x / R, 0, -j.pos.z / R), .8).normalize();
-    if (j.pos.y > Math.min(1350, CEIL - 60)) d.y = Math.min(d.y, -.15);
+    if (j.pos.y > (CEIL < 1000 ? 320 : 1350)) d.y = Math.min(d.y, -.15);
 
     // Gelände: droht ein Aufprall, den günstigsten freien Kurs suchen
     this.escT = Math.max(0, (this.escT || 0) - dt); const tight = CEIL < 1000; if (!tight || (this.lookT = (this.lookT || 0) - dt) <= 0) { this.lookT = .06 + Math.random() * .02; this.wall = this.blocked(j.vel, tight ? 2.6 : 3.4, 30); this.bend = tight && !this.wall && this.blocked(t1.copy(d).multiplyScalar(Math.max(j.speed, 120)), 1.6, 30); this.fresh = true; } const wall = this.wall, first = this.fresh; this.fresh = false;
