@@ -96,13 +96,14 @@ function showPlay() { $('solo').hidden = pref.play !== 'solo'; $('online').hidde
 /* ---------- Online-Raum ---------- */
 let busy = false, lobbyKey = '';
 const fail = t => { $('netErr').textContent = t || ''; };
-async function openRoom(code) {
+const keepRoom = s => { try { if (s && !onClaude()) sessionStorage.setItem('sky-room', JSON.stringify({ code: s.code, host: s.isHost, t: Date.now() })); else sessionStorage.removeItem('sky-room'); } catch { /* ohne Speicher geht es auch */ } };
+async function openRoom(code, back) {
   if (busy) return; busy = true; audio.unlock(); fail(''); $('create').disabled = $('join').disabled = true; $('netErr').textContent = code ? 'Raum wird gesucht …' : 'Raum wird erstellt …';
-  const s = new Session(pref, { round: c => launchGame({ id: s.uid, team: s.team, teams: c.mode === 'team', bots: 0 }), lobby: () => s === net && drawLobby(), note: t => { if (mode === 'fly') say(t, 2.5); } });
-  try { if (code) { net = s; await s.join(code); } else { await s.create(); net = s; } fail(''); } catch (e) { s.leave(); if (net === s) net = null; if (mode === 'fly') toMenu(); fail(e.message); }
+  const s = new Session(pref, { round: c => launchGame({ id: s.uid, team: s.team, teams: c.mode === 'team', bots: 0 }), lobby: () => s === net && drawLobby(), note: t => { if (mode === 'fly') say(t, 2.5); }, wait: () => { if (busy) fail('Der Host antwortet noch nicht. Er muss Skybreaker offen auf dem Bildschirm haben. Ich versuche es weiter …'); } });
+  try { if (back) { net = s; await s.restore(code); } else if (code) { net = s; await s.join(code); } else { await s.create(); net = s; } fail(''); keepRoom(s); } catch (e) { s.leave(); if (net === s) net = null; if (mode === 'fly') toMenu(); fail(e.message); }
   busy = false; $('create').disabled = $('join').disabled = false; lobbyKey = ''; drawLobby();
 }
-function leaveRoom() { net?.leave(); net = null; lobbyKey = ''; drawLobby(); toMenu(); }
+function leaveRoom() { keepRoom(null); net?.leave(); net = null; lobbyKey = ''; drawLobby(); toMenu(); }
 $('create').onclick = () => openRoom(null); $('join').onclick = () => { const c = $('code').value.toUpperCase().replace(/[^A-Z0-9]/g, ''); if (c.length !== 4) return fail('Der Code hat vier Zeichen.'); openRoom(c); };
 $('code').onkeydown = e => { if (e.key === 'Enter') $('join').click(); }; $('leave').onclick = leaveRoom;
 $('copy').onclick = async () => { const link = onClaude() ? net.code : location.href.split('#')[0] + '#' + net.code; try { await navigator.clipboard.writeText(link); $('copy').textContent = 'Kopiert'; } catch { $('copy').textContent = 'Bitte abtippen'; } setTimeout(() => $('copy').textContent = copyText(), 1800); };
@@ -120,7 +121,14 @@ function drawLobby() {
 }
 available().then(a => { $('net').textContent = a.text; $('net').className = a.ok ? 'ok' : 'no'; if (!a.ok) $('create').disabled = $('join').disabled = true; });
 { const h = location.hash.slice(1).toUpperCase(); if (/^[A-Z0-9]{4}$/.test(h)) { $('code').value = h; pref.play = 'online'; for (const e of document.querySelectorAll('[name=play]')) e.checked = e.value === 'online'; } }
-showPlay(); addEventListener('pagehide', () => net?.leave());
+{ // Seite wurde neu geladen, während man in einem Raum war
+  let k = null; try { k = JSON.parse(sessionStorage.getItem('sky-room')); } catch { /* nichts gemerkt */ }
+  if (k && !onClaude() && /^[A-Z0-9]{4}$/.test(k.code) && Date.now() - k.t < 9e5 && (location.hash.length < 5 || location.hash.slice(1).toUpperCase() === k.code)) { pref.play = 'online'; for (const e of document.querySelectorAll('[name=play]')) e.checked = e.value === 'online'; $('code').value = k.code; openRoom(k.code, k.host); }
+}
+showPlay(); addEventListener('pagehide', () => net?.leave()); addEventListener('pageshow', e => { if (e.persisted && net?.closed) location.reload(); });
+let hidAt = 0; const awake = () => { if (hidAt && performance.now() - hidAt > 6000) net?.link?.wake?.(); hidAt = 0; };
+document.addEventListener('visibilitychange', () => { if (document.hidden) hidAt = performance.now(); else awake(); }); addEventListener('online', () => net?.link?.wake?.());
+setInterval(() => { if (net && !busy && !net.closed) keepRoom(net); }, 20000);
 
 $('go').onclick = () => newGame(true); $('free').onclick = () => newGame(false); $('resume').onclick = resume; $('quit').onclick = () => net ? leaveRoom() : toMenu();
 $('again').onclick = () => net ? $('startNet').click() : newGame(true); $('toMenu').onclick = toMenu;
