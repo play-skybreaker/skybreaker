@@ -32,7 +32,7 @@ const world = buildWorld(scene, renderer, false), fx = new Particles(scene), win
 /* ---------- Einstellungen ---------- */
 const store = { get: () => { try { return JSON.parse(localStorage.skybreaker || '{}'); } catch { return {}; } }, set: v => { try { localStorage.skybreaker = JSON.stringify(v); } catch { /* egal */ } } };
 const pref = Object.assign({ diff: 'mittel', bots: 5, name: 'Pilot', color: 0xff5a3c, type: 'sturm', play: 'solo', map: 'inseln', muted: false }, store.get().pref); if (!Object.hasOwn(TYPES, pref.type)) pref.type = 'sturm'; if (!Object.hasOwn(MAPS, pref.map)) pref.map = 'inseln';
-const pilots = new Pilots(); await pilots.verify(); if (pilots.me) { pref.name = pilots.me.name; if (pilots.me.color !== null) pref.color = pilots.me.color; if (pilots.me.type && Object.hasOwn(TYPES, pilots.me.type)) pref.type = pilots.me.type; } if (!pilots.has(pref.type)) pref.type = 'sturm';
+const pilots = new Pilots(); await pilots.restore(); await pilots.verify(); if (pilots.me) { pref.name = pilots.me.name; if (pilots.me.color !== null) pref.color = pilots.me.color; if (pilots.me.type && Object.hasOwn(TYPES, pilots.me.type)) pref.type = pilots.me.type; } if (!pilots.has(pref.type)) pref.type = 'sturm';
 for (const _ of world.stageOf(pref.map)) await new Promise(r => setTimeout(r)); // erste Karte, in Häppchen
 let model = new JetModel(scene, pref.color, pref.type);
 Object.assign(input.opts, store.get().opts); $('invert').checked = input.opts.invert; $('sens').value = input.opts.sens;
@@ -131,10 +131,11 @@ if (framed()) $('keep').textContent = _t('Lass Skybreaker offen, bis alle da sin
 const loginErr = t => { $('loginErr').textContent = t || ''; };
 function showPilot() {
   const p = pilots.me; $('login').hidden = !!p; $('hangar').hidden = !p || mode === 'pause'; root.classList.toggle('out', !p);
-  if (p) { $('who').textContent = p.name; pref.name = p.name; if (p.color !== null && p.color !== pref.color) setColor(p.color); if (p.type && Object.hasOwn(TYPES, p.type)) pref.type = p.type; if (!pilots.has(pref.type)) pref.type = 'sturm'; paintJet(); save(); drawJets(); return; }
+  $('saved').textContent = pilots.place; if (p) { $('who').textContent = p.name; pref.name = p.name; if (p.color !== null && p.color !== pref.color) setColor(p.color); if (p.type && Object.hasOwn(TYPES, p.type)) pref.type = p.type; if (!pilots.has(pref.type)) pref.type = 'sturm'; paintJet(); save(); drawJets(); return; }
   $('pilots').replaceChildren(...pilots.list.map(q => { const b = document.createElement('button'); b.className = 'big alt'; b.textContent = q.name; b.onclick = async () => { pilots.enter(q.id); await pilots.verify(); showPilot(); }; return b; })); $('known').hidden = !pilots.list.length; if (!pilots.list.length && pref.name !== 'Pilot') $('newName').value = pref.name;
 }
-const signIn = async f => { try { f(); await pilots.verify(); loginErr(''); $('newName').value = $('oldCode').value = ''; audio.unlock(); showPilot(); } catch (e) { loginErr(e.message); } };
+const signIn = async f => { try { f(); try { navigator.storage?.persist?.().catch(() => {}); } catch { /* egal */ } // Browser bitten, den Stand nicht wegzuräumen
+  await pilots.verify(); loginErr(''); $('newName').value = $('oldCode').value = ''; audio.unlock(); showPilot(); } catch (e) { loginErr(e.message); } };
 $('signUp').onclick = () => signIn(() => pilots.create($('newName').value)); $('newName').onkeydown = e => { if (e.key === 'Enter') $('signUp').click(); };
 $('redeem').onclick = () => signIn(() => pilots.redeem($('oldCode').value)); $('signOut').onclick = () => { if (!net) { pilots.leave(); showPilot(); } };
 $('adminGo').onclick = async () => { try { await pilots.unlock($('adminCode').value); $('adminCode').value = ''; $('adminMsg').textContent = _t('Alle Jets sind frei, auch die B-2.'); pickJet('schatten'); audio.unlock(); audio.play('kill'); } catch (e) { $('adminMsg').textContent = e.message; } };
@@ -143,7 +144,8 @@ $('takeCode').onclick = async () => { const c = pilots.code(); try { await navig
 /* ---------- Flugbuch und Aufgaben ---------- */
 let earned = [];
 function logbook(change) { for (const x of pilots.note(change)) { const t = x.jet ? _t('Neuer Jet: {0}!', TYPES[x.jet].name) : _t('Aufgabe geschafft: {0}', x.text); earned.push(t); say(t, 4); audio.play('kill'); } }
-setInterval(() => { if (pilots.dirty) pilots.save(); }, 5000); addEventListener('pagehide', () => pilots.dirty && pilots.save());
+setInterval(() => { if (pilots.dirty) pilots.save(); }, 2000); addEventListener('pagehide', () => pilots.dirty && pilots.save()); document.addEventListener('visibilitychange', () => document.hidden && pilots.dirty && pilots.save());
+pilots.cloud(async () => { await pilots.verify(); if (mode === 'menu') showPilot(); });
 for (const e of document.querySelectorAll('[name=play]')) { e.checked = e.value === pref.play; e.onchange = () => { pref.play = e.value; save(); showPlay(); }; }
 function showPlay() { $('solo').hidden = pref.play !== 'solo'; $('online').hidden = pref.play !== 'online'; }
 
