@@ -14,15 +14,24 @@ export class Session {
   constructor(profile, hooks) { this.uid = uidOf(); this.p = profile; this.h = hooks; this.peers = new Map(); this.byLink = new Map(); this.team = 0; this.he = 0; this.maxHe = 0; this.away = false; this.seq = 0; this.ev = []; this.eid = 0; this.hits = new Map(); this.game = null; this.rid = 0; this.cfg = { ph: 'lobby', rid: 0, left: 0, mode: 'ffa', fill: 6, diff: 'mittel' }; this.lostT = 0; this.mids = 0; }
   get isHost() { return this.hosting; }
 
+  /** Nach dem Neuladen (Handys werfen Seiten im Hintergrund weg) in den eigenen Raum zurück: ist er leer, wieder als Host */
+  async restore(code) {
+    this.code = code; for (let i = 0; ; i++) try { await this.dial('back'); break; } catch (e) { if (!e.taken || i > 3) throw e; await new Promise(r => setTimeout(r, 1500)); }
+    this.begin(); for (let i = 0; i < 35 && !this.synced && !this.closed; i++) await new Promise(r => setTimeout(r, 100));
+    if (!this.synced) { this.he = this.maxHe = this.maxHe + 1; this.hosting = this.synced = true; }
+  }
   async create() {
     for (let i = 0; i < 5; i++) { this.code = makeCode(); try { await this.dial(true); break; } catch (e) { if (!e.taken || i === 4) throw e; } }
     this.he = this.maxHe = 1; this.hosting = true; this.synced = true; this.begin();
   }
   async join(code) {
     this.code = code; await this.dial(false); this.begin();
-    for (let i = 0; i < 80 && !this.synced && !this.closed; i++) { await new Promise(r => setTimeout(r, 100)); }
+    const t0 = performance.now(), max = this.link.search ? 28000 : 8000; let next = t0 + 3000, now;
+    while ((now = performance.now()) - t0 < max && !this.synced && !this.closed) { await new Promise(r => setTimeout(r, 100)); if (now > next && this.link.search) { next = now + 2000; this.link.search(); if (now - t0 > 5000) this.h.wait?.(); } }
     if (this.closed) throw new Error('Abgebrochen.');
-    if (!this.synced) { this.leave(); throw new Error(`Kein offener Raum mit dem Code ${code} gefunden. Ladet beide die Seite neu, falls ihr verschiedene Fassungen habt.`); }
+    if (!this.synced) { const l = this.link; this.leave(); throw new Error(l.conns?.size ? 'Ihr habt verschiedene Fassungen. Ladet beide die Seite neu und erstellt einen neuen Raum.'
+      : l.answered ? 'Raum gefunden, aber eure Netze lassen keine direkte Verbindung zu. Geht beide ins gleiche WLAN oder probiert ein anderes Netz, zum Beispiel einen Hotspot.'
+      : `Kein offener Raum mit dem Code ${code} gefunden. Der Host muss Skybreaker offen auf dem Bildschirm haben. Sonst soll er einen neuen Raum erstellen.`); }
     if (this.peers.size >= 8) { this.leave(); throw new Error('Der Raum ist voll.'); }
     const n = [0, 0]; for (const q of this.peers.values()) n[q.team]++; this.team = n[1] < n[0] ? 1 : 0; this.flush();
   }

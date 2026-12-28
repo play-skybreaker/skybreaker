@@ -30,28 +30,43 @@ class ClaudeLink {
 
 let libP;
 const loadPeer = () => libP ||= new Promise((ok, no) => { if (window.Peer) return ok(); const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js'; s.onload = ok; s.onerror = () => { libP = null; no(new Error('Die Online-Bibliothek konnte nicht geladen werden.')); }; document.head.append(s); });
+// Vermittler: STUN findet den direkten Weg, TURN leitet um, wenn ein Netz ihn sperrt (öffentliche Server von PeerJS)
+const ICE = { iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }, { urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp' }], sdpSemantics: 'unified-plan' };
 class PeerLink { // acht feste Plätze pro Code; wer kommt, nimmt den ersten freien und verbindet sich mit allen anderen
-  constructor() { this.conns = new Map(); this.tries = new Map(); }
+  constructor() { this.conns = new Map(); this.tries = new Map(); this.pend = new Map(); this.miss = new Set(); this.delay = 2000; }
   name(code, n) { return `skybreaker-v1-${code}-${n}`; }
   claim(id) {
     return new Promise((ok, no) => {
-      const p = new window.Peer(id, { debug: 0, ...(window.SKY_PEER || {}) }), t = setTimeout(() => { p.destroy(); no(new Error('Der Vermittlungsserver antwortet nicht. Vielleicht blockiert dein Netz die Verbindung.')); }, 12000);
-      p.on('open', () => { clearTimeout(t); ok(p); });
-      p.on('error', e => { if (e.type === 'unavailable-id') { clearTimeout(t); p.destroy(); ok(null); } else if (!p.open && e.type !== 'peer-unavailable') { clearTimeout(t); p.destroy(); no(new Error('Keine Verbindung zum Vermittlungsserver.')); } });
+      let up = false; const p = new window.Peer(id, { debug: 0, config: ICE, ...(window.SKY_PEER || {}) }), t = setTimeout(() => { p.destroy(); no(new Error('Der Vermittlungsserver antwortet nicht. Vielleicht blockiert dein Netz die Verbindung.')); }, 12000);
+      p.on('open', () => { up = true; this.delay = 2000; clearTimeout(t); ok(p); });
+      p.on('error', e => { if (e.type === 'peer-unavailable') this.miss.add(+String(e.message).split('-').pop()); if (up) return; // war schon verbunden: weiter versuchen statt aufgeben
+        if (e.type === 'unavailable-id') { clearTimeout(t); p.destroy(); ok(null); } else if (e.type !== 'peer-unavailable') { clearTimeout(t); p.destroy(); no(new Error('Keine Verbindung zum Vermittlungsserver.')); } });
     });
   }
   async open(code, create) {
     await loadPeer(); this.code = code;
-    for (this.slot = 0; this.slot < 8; this.slot++) { this.p = await this.claim(this.name(code, this.slot)); if (this.p || create) break; }
+    // Platz 0 gehört dem Host. Gäste nehmen ihn nur, wenn sonst nichts frei ist, sonst kommt er nach einem Aussetzer nicht mehr zurück
+    for (this.slot of create ? [0] : [1, 2, 3, 4, 5, 6, 7, 0]) { this.p = await this.claim(this.name(code, this.slot)); if (this.p) break; }
     if (!this.p) throw Object.assign(new Error(create ? 'Code ist schon vergeben.' : 'Der Raum ist voll.'), { taken: create });
     this.p.on('connection', c => this.adopt(+c.peer.split('-').pop(), c));
-    this.p.on('disconnected', () => { if (!this.closed) setTimeout(() => { try { if (!this.closed && !this.p.destroyed) this.p.reconnect(); } catch { /* nächster Versuch folgt */ } }, 2000); });
-    if (!create) for (let n = 0; n < 8; n++) if (n !== this.slot) this.dial(n);
+    this.p.on('disconnected', () => { if (!this.closed) setTimeout(() => { try { if (!this.closed && !this.p.destroyed) this.p.reconnect(); } catch { /* nächster Versuch folgt */ } }, this.delay); this.delay = 2000; });
+    if (create !== true) this.search();
   }
-  dial(n) { if (this.closed || this.p.disconnected) return; this.adopt(n, this.p.connect(this.name(this.code, n), { reliable: false, serialization: 'json' })); }
+  /** Alle Plätze anrufen, die noch nicht verbunden sind. Wird beim Beitreten wiederholt, bis jemand antwortet */
+  search() {
+    for (let n = 0; n < 8; n++) {
+      if (n === this.slot || this.conns.has(n)) continue; const o = this.pend.get(n), age = o ? performance.now() - o.t : 1e9, talks = o?.c.peerConnection?.remoteDescription;
+      if (talks) this.answered = true; if (o && !this.miss.has(n) && age < (talks ? 12000 : 6000)) continue;
+      if (this.conns.size && this.miss.has(n)) continue; // Raum gefunden, dieser Platz ist einfach leer
+      this.miss.delete(n); try { o?.c.close(); } catch { /* schon zu */ } this.dial(n);
+    }
+  }
+  /** Zurück aus dem Hintergrund: Handys trennen die Leitung still, darum neu anmelden */
+  wake() { if (this.closed || !this.p || this.p.destroyed) return; if (this.p.disconnected) { try { this.p.reconnect(); } catch { /* läuft schon */ } } else { this.delay = 100; this.p.disconnect(); } }
+  dial(n) { if (this.closed || this.p.disconnected) return; const c = this.p.connect(this.name(this.code, n), { reliable: false, serialization: 'json' }); if (c) this.pend.set(n, { c, t: performance.now() }); this.adopt(n, c); }
   adopt(n, c) {
     if (!c || !(n >= 0 && n < 8)) return;
-    c.on('open', () => { this.conns.set(n, c); this.tries.set(n, 0); if (this.last) c.send(this.last); });
+    c.on('open', () => { this.conns.set(n, c); this.pend.delete(n); this.tries.set(n, 0); if (this.last) c.send(this.last); });
     c.on('data', d => this.onData(n, d));
     const gone = () => { if (this.conns.get(n) !== c) return; this.conns.delete(n); this.onGone(n); const k = (this.tries.get(n) || 0) + 1; this.tries.set(n, k); if (k < 4) setTimeout(() => { if (!this.conns.has(n)) this.dial(n); }, 1500 * k); };
     c.on('close', gone); c.on('error', gone); c.on('iceStateChanged', s => { if (s === 'failed' || s === 'closed') gone(); });
