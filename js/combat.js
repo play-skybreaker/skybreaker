@@ -1,4 +1,5 @@
 // Luftkampf: Kanone, Raketen, Täuschkörper, Schaden, Punkte. Reine Rechnung ohne Grafik; meldet Ereignisse über onEvent.
+import { _t } from './lang.js';
 import * as THREE from './three.js';
 import { ground, archDist, startSpots } from './world.js';
 import { newJet, step, JETS } from './flight.js';
@@ -13,7 +14,7 @@ export const W = {
   reload: 12, lockTime: 1.5, lockRange: 1600, lockCone: .21, mSpeed: 500, mTurn: 1.9, mLife: 7, mDmg: 58,
   flareCd: 8, respawn: 3, protect: 3, round: 300,
 };
-export const BOTS = [['Falke', 0x3fb7ff], ['Nova', 0xffc83d], ['Kobra', 0x59d67a], ['Orkan', 0xb77bff], ['Rabe', 0x555c78], ['Komet', 0xff7ac0], ['Fuchs', 0xff9a3d]];
+export const BOTS = [[_t('Falke'), 0x3fb7ff], ['Nova', 0xffc83d], [_t('Kobra'), 0x59d67a], [_t('Orkan'), 0xb77bff], [_t('Rabe'), 0x555c78], [_t('Komet'), 0xff7ac0], [_t('Fuchs'), 0xff9a3d]];
 const V = () => new THREE.Vector3(), a = V(), b = V(), c = V(), q = new THREE.Quaternion();
 export const forward = (j, out) => out.set(0, 0, -1).applyQuaternion(j.q);
 
