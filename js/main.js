@@ -155,11 +155,21 @@ const fail = t => { $('netErr').textContent = t || ''; };
 const keepRoom = s => { try { if (s && !s.open && !onClaude()) sessionStorage.setItem('sky-room', JSON.stringify({ code: s.code, host: s.isHost, t: Date.now() })); else sessionStorage.removeItem('sky-room'); } catch { /* ohne Speicher geht es auch */ } };
 async function openRoom(code, back, open) {
   if (busy || !pilots.me) return; busy = true; audio.unlock(); fail(''); $('create').disabled = $('join').disabled = $('fight').disabled = true; $('netErr').textContent = open ? _t('Gegner werden gesucht …') : code ? _t('Raum wird gesucht …') : _t('Raum wird erstellt …');
-  const s = new Session(pref, { map: id => { if (world.id === id && !loading) return true; loadMap(id); return false; }, round: c => { const g = launchGame({ id: s.uid, team: s.team, teams: c.mode === 'team', bots: 0 }); if (s.open) say(s.humans > 1 ? _t('{0} Spieler online', s.humans) : _t('Du bist der Erste. Bots kämpfen mit, bis jemand kommt.'), 5); return g; }, again: () => { if (busy || net !== s) return; s.leave(); net = null; openRoom(null, false, true); }, lobby: () => s === net && drawLobby(), note: t => { if (mode === 'fly') say(t, 2.5); }, wait: () => { if (busy) fail(_t('Der Host antwortet noch nicht. Er muss Skybreaker offen auf dem Bildschirm haben. Ich versuche es weiter …')); } });
+  if (await outdated(code)) return; // veraltete Seite: neu laden und dann selbst weitermachen
+  $('stopJoin').hidden = !code; const s = new Session(pref, { map: id => { if (world.id === id && !loading) return true; loadMap(id); return false; }, round: c => { const g = launchGame({ id: s.uid, team: s.team, teams: c.mode === 'team', bots: 0 }); if (s.open) say(s.humans > 1 ? _t('{0} Spieler online', s.humans) : _t('Du bist der Erste. Bots kämpfen mit, bis jemand kommt.'), 5); return g; }, again: () => { if (busy || net !== s) return; s.leave(); net = null; openRoom(null, false, true); }, lobby: () => s === net && drawLobby(), note: t => { if (mode === 'fly') say(t, 2.5); }, wait: () => { if (busy) fail(_t('Raum {0}: Der Host antwortet noch nicht. Er muss Skybreaker offen auf dem Bildschirm haben. Sobald er da ist, bist du drin.', s.code)); } });
   s.cfg.map = world.id || pref.map; try { if (open) { net = s; await s.quick(); } else if (back) { net = s; await s.restore(code); } else if (code) { net = s; await s.join(code); } else { await s.create(); net = s; } fail(''); keepRoom(s); } catch (e) { s.leave(); if (net === s) net = null; if (mode === 'fly') toMenu(); fail(e.message); }
-  busy = false; $('create').disabled = $('join').disabled = $('fight').disabled = false; lobbyKey = ''; drawLobby();
+  $('stopJoin').hidden = true; busy = false; $('create').disabled = $('join').disabled = $('fight').disabled = false; lobbyKey = ''; drawLobby();
 }
 function leaveRoom() { keepRoom(null); net?.leave(); net = null; lobbyKey = ''; drawLobby(); toMenu(); loadMap(pref.map); }
+$('stopJoin').onclick = () => net?.leave();
+/** Handys behalten eine offene Seite tagelang. Gibt es eine neuere Fassung, frisch laden, sonst passen die Spieler nicht zusammen */
+async function outdated(code) {
+  if (onClaude()) return false; try {
+    const mine = document.querySelector('meta[name=build]').content, t = await Promise.race([fetch(location.pathname, { cache: 'no-store' }).then(r => r.ok ? r.text() : ''), new Promise(r => setTimeout(r, 2500, ''))]), now = /name="build" content="(\d+)"/.exec(t)?.[1];
+    if (!now || +now <= +mine || sessionStorage.skyBuild === now) return false; sessionStorage.skyBuild = now; if (code) sessionStorage.setItem('sky-room', JSON.stringify({ code, join: true, t: Date.now() })); if (pilots.dirty) pilots.save();
+    await Promise.all([location.href.split('#')[0], ...performance.getEntriesByType('resource').map(r => r.name).filter(n => /\/js\/[a-z]+\.js$/.test(n))].map(u => fetch(u, { cache: 'reload' }))); location.reload(); return true;
+  } catch { return false; }
+}
 $('fight').onclick = () => openRoom(null, false, true); $('create').onclick = () => openRoom(null); $('join').onclick = () => { const c = $('code').value.toUpperCase().replace(/[^A-Z0-9]/g, ''); if (c.length !== 4) return fail(_t('Der Code hat vier Zeichen.')); openRoom(c); };
 $('code').onkeydown = e => { if (e.key === 'Enter') $('join').click(); }; $('leave').onclick = leaveRoom;
 $('copy').onclick = async () => { const link = codeOnly() ? net.code : location.href.split('#')[0] + '#' + net.code; try { await navigator.clipboard.writeText(link); $('copy').textContent = _t('Kopiert'); } catch { $('copy').textContent = _t('Bitte abtippen'); } setTimeout(() => $('copy').textContent = copyText(), 1800); };
@@ -167,23 +177,24 @@ const copyText = () => codeOnly() ? _t('Code kopieren') : _t('Link kopieren'); $
 $('swap').onclick = () => { net.team = 1 - net.team; if (me) me.team = net.team; };
 $('startNet').onclick = () => { if (loading) return; audio.unlock(); net.startRound(); };
 for (const k of ['mode', 'fill', 'ndiff']) for (const e of document.querySelectorAll(`[name=${k}]`)) e.onchange = () => { if (net?.isHost) net.cfg = { ...net.cfg, [k === 'ndiff' ? 'diff' : k]: k === 'fill' ? +e.value : e.value }; };
+let seen = null;
 function drawLobby() {
   if (net?.open && mode === 'end') put($('nextIn'), _t('Nächste Runde in {0} s', net.pause));
   const c = net?.cfg, list = net ? net.roster() : [], key = net && !busy ? JSON.stringify([list, c.mode, c.fill, c.diff, c.ph, c.map, net.isHost, net.trouble, net.link?.via]) : 'aus' + busy; if (key === lobbyKey) return; lobbyKey = key;
-  const inRoom = !!net && !busy; $('gate').hidden = inRoom; $('lobby').hidden = !inRoom; $('modeRow').hidden = $('tasksBox').hidden = $('mapRow').hidden = $('signOut').hidden = inRoom; for (const b of document.querySelectorAll('.lang')) b.hidden = inRoom; if (!inRoom) return; $('lobby').classList.toggle('open', !!net.open);
+  const inRoom = !!net && !busy; $('gate').hidden = inRoom; $('lobby').hidden = !inRoom; $('modeRow').hidden = $('tasksBox').hidden = $('mapRow').hidden = $('signOut').hidden = inRoom; for (const b of document.querySelectorAll('.lang')) b.hidden = inRoom; if (!inRoom) return; $('lobby').classList.toggle('open', !!net.open); if (seen !== net) { seen = net; requestAnimationFrame(() => $('lobby').scrollIntoView({ block: 'start' })); } // zeigen, dass man drin ist
   $('roomCode').textContent = net.code; $('players').replaceChildren(...list.map(p => { const li = document.createElement('li'), dot = document.createElement('i'); dot.style.background = hex(p.color); li.append(dot, `${p.name}${p.me ? _t(' (du)') : ''}, ${TYPES[p.type].name}${c.mode === 'team' ? ', Team ' + TEAM[p.team] : ''}${p.host ? ', Host' : ''}${p.away ? _t(', gerade weg') : ''}`); return li; }));
   for (const [k, v] of [['mode', c.mode], ['fill', c.fill], ['ndiff', c.diff], ['nmap', c.map]]) for (const e of document.querySelectorAll(`[name=${k}]`)) { e.checked = e.value === String(v); e.disabled = !net.isHost || k === 'nmap' && c.ph === 'play'; }
   $('swap').hidden = c.mode !== 'team' || c.ph === 'play'; $('swap').textContent = _t('Zu Team {0} wechseln', TEAM[1 - net.team]); $('startNet').hidden = !net.isHost; $('waitNet').hidden = net.isHost && !net.open; $('waitNet').textContent = net.trouble ? _t('Verbindung unterbrochen, wird wiederhergestellt …') : net.open ? _t('Gleich geht es los …') : _t('Der Host startet die Runde.');
   $('again').hidden = !net.isHost || !!net.open; $('via').textContent = net.link?.via || '';
 }
-available().then(a => { $('net').textContent = a.text; $('net').className = a.ok ? 'ok' : 'no'; if (!a.ok) $('create').disabled = $('join').disabled = $('fight').disabled = true; });
+available().then(a => { $('net').textContent = a.text; $('net').className = a.ok ? 'ok' : 'no'; if (a.out) { const l = document.createElement('a'); l.href = 'https://play-skybreaker.github.io/skybreaker/'; l.target = '_blank'; l.rel = 'noopener'; l.textContent = _t('Ohne Konto online spielen'); l.style.cssText = 'display:block;margin-top:8px;color:#ffc98a'; $('net').append(l); } if (!a.ok) $('create').disabled = $('join').disabled = $('fight').disabled = true; });
 { const h = location.hash.slice(1).toUpperCase(); if (/^[A-Z0-9]{4}$/.test(h)) { $('code').value = h; pref.play = 'online'; for (const e of document.querySelectorAll('[name=play]')) e.checked = e.value === 'online'; } }
 { // Seite wurde neu geladen, während man in einem Raum war
   let k = null; try { k = JSON.parse(sessionStorage.getItem('sky-room')); } catch { /* nichts gemerkt */ }
-  if (k && !onClaude() && /^[A-Z0-9]{4}$/.test(k.code) && Date.now() - k.t < 9e5 && (location.hash.length < 5 || location.hash.slice(1).toUpperCase() === k.code)) { pref.play = 'online'; for (const e of document.querySelectorAll('[name=play]')) e.checked = e.value === 'online'; $('code').value = k.code; openRoom(k.code, k.host); }
+  if (k && !onClaude() && /^[A-Z0-9]{4}$/.test(k.code) && Date.now() - k.t < 9e5 && (location.hash.length < 5 || location.hash.slice(1).toUpperCase() === k.code)) { pref.play = 'online'; for (const e of document.querySelectorAll('[name=play]')) e.checked = e.value === 'online'; $('code').value = k.code; openRoom(k.code, !k.join && k.host); }
 }
 showPlay(); addEventListener('pagehide', () => net?.leave()); addEventListener('pageshow', e => { if (e.persisted && net?.closed) location.reload(); });
-let hidAt = 0; const awake = () => { if (hidAt && performance.now() - hidAt > 6000) net?.link?.wake?.(); hidAt = 0; };
+let hidAt = 0; const awake = () => { if (hidAt && performance.now() - hidAt > 6000) net?.link?.wake?.(); if (hidAt && performance.now() - hidAt > 60000 && !net && !busy && mode === 'menu') outdated(); hidAt = 0; };
 document.addEventListener('visibilitychange', () => { if (document.hidden) hidAt = performance.now(); else awake(); }); addEventListener('online', () => net?.link?.wake?.());
 let lock = null; const stayOn = async () => { try { if (net && !document.hidden && (!lock || lock.released)) lock = await navigator.wakeLock?.request('screen'); else if (!net && lock) { lock.release(); lock = null; } } catch { /* Handy erlaubt es gerade nicht */ } }; setInterval(stayOn, 4000); // Bildschirm im Raum anlassen
 setInterval(() => { if (net && !busy && !net.closed) keepRoom(net); }, 20000);
@@ -195,7 +206,7 @@ const toggleMute = () => { audio.unlock(); audio.setMuted(!audio.isMuted()); pre
 audio.setMuted(!!pref.muted); drawMute(); addEventListener('keydown', e => { if (e.code === 'KeyM' && !e.repeat && !e.target.matches?.('input')) toggleMute(); });
 input.init(fromLock => { if (mode === 'fly') { input.release(); setMode('pause'); } else if (mode === 'pause' && !fromLock) resume(); });
 document.addEventListener('visibilitychange', () => { net?.setAway(document.hidden); if (document.hidden && mode === 'fly') { input.release(); setMode('pause'); } });
-if (input.isTouch) root.classList.add('touch');
+if (input.isTouch) root.classList.add('touch'); $('upright').onclick = () => root.classList.add('upright');
 input.initTouch($('pad'), $('knob'), [[$('tBurn'), 'burn'], [$('tBrake'), 'brake'], [$('tRoll'), 'roll'], [$('tFire'), 'fire'], [$('tMis'), 'missile'], [$('tFlare'), 'flare']]);
 $('tPause').onclick = () => { if (mode === 'fly') setMode('pause'); };
 
