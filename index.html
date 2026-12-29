@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="de" data-mode="menu"><head><meta charset="utf-8">
 <title>Skybreaker</title>
+<meta name="build" content="1798559343">
 <meta name="claude:search" content="Skybreaker ist ein 3D-Arcade-Kampfjet-Spiel im Browser. Man fliegt einen Low-Poly-Jet bei Sonnenuntergang über vier Karten (Inseln, Stadt, Wüste, Eis), durch Schluchten und Felsbögen, mit Nachbrenner und Fassrolle. Luftkampf online mit 2 bis 8 Spielern per Raumcode, jeder gegen jeden oder in Teams, oder solo gegen Bots. Sieben echte Jets im Low-Poly-Stil (F-16, F/A-18, A-10, MiG-29, F-14, F-15, F-22), vier davon schaltet man mit Aufgaben frei. Bordkanone, Lenkraketen und Täuschkörper. Steuerung mit Tastatur (WASD oder Pfeiltasten) oder Touch.">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@800;900&family=Barlow+Semi+Condensed:wght@500;600;700&display=swap">
@@ -14,6 +15,9 @@ body{background:#c96a5c;color:var(--cream);font:500 16px/1.4 "Barlow Semi Conden
 [data-mode=menu] #over,[data-mode=end] #over,[data-mode=pause] #over{display:none}
 #load{position:fixed;inset:0;display:grid;place-items:center;padding:24px;text-align:center;font-size:20px;color:var(--plum);background:#f3a57c}
 [data-mode=fly] #view{cursor:none}
+#lobby{scroll-margin-top:66px}
+@media(orientation:portrait){.touch.upright #bars{bottom:calc(236px + var(--safe-b))}.touch.upright .gauge{bottom:calc(238px + var(--safe-b))}.touch.upright #arms{bottom:calc(276px + var(--safe-b))}.touch.upright #score{left:14px;right:auto;top:134px}.touch.upright #clock{top:62px}.touch.upright #msg{top:26%}}
+#turn p{margin:0 0 16px}#turn .small{font-size:16px;opacity:.85}
 </style></head><body>
 <canvas id="view"></canvas><div id="cloud"></div><div id="hurt"></div><canvas id="over"></canvas>
 
@@ -58,7 +62,7 @@ body{background:#c96a5c;color:var(--cream);font:500 16px/1.4 "Barlow Semi Conden
 @media(max-width:900px){.gauge{font-size:32px}#left{right:calc(50% + 85px)}#right{left:calc(50% + 85px)}#bars{width:150px;left:calc(50% - 75px)}.bar{grid-template-columns:74px 1fr;font-size:12px}#radar{width:120px;height:120px}}
 @media(max-width:620px) and (min-height:600px){#radar{bottom:calc(96px + var(--safe-b))}}
 #turn{display:none}
-@media(orientation:portrait){[data-mode=fly].touch #turn{position:fixed;inset:0;z-index:9;display:grid;place-items:center;text-align:center;background:var(--plum);font-size:24px;padding:30px}}
+@media(orientation:portrait){[data-mode=fly].touch:not(.upright) #turn{position:fixed;inset:0;z-index:9;display:grid;place-items:center;text-align:center;background:var(--plum);font-size:24px;padding:30px}}
 </style>
 <div id="hud" hidden>
   <div id="nose"></div><div id="aim"></div><div id="msg" role="status"></div>
@@ -124,7 +128,7 @@ claude-share{--claude-color:#ffe9cf;--claude-height:44px;margin-left:-10px}
       <div class="row"><button class="big" id="go">Kampf starten</button><button class="big alt" id="free">Freiflug</button></div>
     </div>
     <div id="online">
-      <div id="gate"><div class="row"><button class="big" id="fight">Open Fight</button></div><p>Sofort gegen echte Spieler, ohne Code. Freie Plätze füllen Bots. Alle sehen deinen Pilotennamen, nimm also nicht deinen echten.</p><h3>Mit Freunden</h3><div class="row"><button class="big alt" id="create">Raum erstellen</button><span class="join"><input type="text" id="code" maxlength="4" placeholder="Code" aria-label="Raumcode" autocomplete="off" autocapitalize="characters" spellcheck="false"><button class="big alt" id="join">Beitreten</button></span></div><div id="netErr" role="alert"></div><span id="net">Online-Verbindung wird geprüft …</span></div>
+      <div id="gate"><div class="row"><button class="big" id="fight">Open Fight</button></div><p>Sofort gegen echte Spieler, ohne Code. Freie Plätze füllen Bots. Alle sehen deinen Pilotennamen, nimm also nicht deinen echten.</p><h3>Mit Freunden</h3><div class="row"><button class="big alt" id="create">Raum erstellen</button><span class="join"><input type="text" id="code" maxlength="4" placeholder="Code" aria-label="Raumcode" autocomplete="off" autocapitalize="characters" spellcheck="false"><button class="big alt" id="join">Beitreten</button></span></div><div id="netErr" role="alert"></div><button class="link" id="stopJoin" hidden>Abbrechen</button><span id="net">Online-Verbindung wird geprüft …</span></div>
       <div id="lobby" hidden>
         <div class="code"><span>Raum</span><b id="roomCode"></b><button class="big alt" id="copy">Code kopieren</button></div>
         <ul id="players"></ul>
@@ -159,7 +163,7 @@ claude-share{--claude-color:#ffe9cf;--claude-height:44px;margin-left:-10px}
 </div></div>
 <div id="end" hidden><div><h2 id="result"></h2><p id="nextIn" hidden></p><table><thead><tr><th></th><th>Pilot</th><th>Abschüsse</th><th>Verluste</th><th>Treffer</th></tr></thead><tbody id="final"></tbody></table><ul id="earned"></ul><div class="row"><button class="big" id="again">Nochmal</button><button class="big alt" id="toMenu">Zum Menü</button></div></div></div>
 <button id="mute" aria-pressed="false">Ton an</button>
-<div id="turn">Dreh dein Handy ins Querformat.</div>
+<div id="turn"><div><p>Dreh dein Handy ins Querformat.</p><p class="small">Dreht sich nichts? Dann ist auf dem iPhone die Ausrichtungssperre an: von oben rechts wischen und das Schloss mit dem Pfeil antippen.</p><button class="big" id="upright">Trotzdem hochkant spielen</button></div></div>
 <div id="load">Inseln werden gebaut …</div>
 <script type="module">
 // kurz warten, damit der Ladehinweis sichtbar ist
