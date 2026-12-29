@@ -10,7 +10,13 @@ export const JETS = { // drei Start-Jets, danach die verdienten
   taifun: { min: 88, cruise: 165, max: 230, burn: 362, pitch: 1.56, yaw: 1.16, burnTime: 5.2, refill: 7 },
   koloss: { min: 80, cruise: 150, max: 206, burn: 322, pitch: 1.32, yaw: 1, burnTime: 4.8, refill: 7.5 },
   blitz:  { min: 95, cruise: 178, max: 252, burn: 400, pitch: 1.72, yaw: 1.29, burnTime: 6, refill: 6 },
-  schatten: { min: 90, cruise: 186, max: 284, burn: 430, pitch: 1.8, yaw: 1.36, burnTime: 9, refill: 5 }, // nur mit Admin-Code
+  euro:   { min: 92, cruise: 172, max: 244, burn: 384, pitch: 1.86, yaw: 1.4, burnTime: 5.2, refill: 6.8 },
+  licht:  { min: 88, cruise: 170, max: 240, burn: 372, pitch: 1.62, yaw: 1.22, burnTime: 5.8, refill: 6 },
+  frost:  { min: 94, cruise: 182, max: 260, burn: 408, pitch: 1.9, yaw: 1.42, burnTime: 6.2, refill: 5.8 },
+  amsel:  { min: 120, cruise: 230, max: 340, burn: 540, pitch: 1.3, yaw: .98, burnTime: 10, refill: 6 }, // hängt Raketen ab, wendet aber schlecht
+  nacht:  { min: 82, cruise: 168, max: 238, burn: 376, pitch: 1.98, yaw: 1.5, burnTime: 7, refill: 5 }, // ab hier nur mit Admin-Code
+  spinne: { min: 96, cruise: 196, max: 290, burn: 460, pitch: 1.96, yaw: 1.48, burnTime: 9, refill: 4.5 },
+  schatten: { min: 90, cruise: 186, max: 284, burn: 430, pitch: 1.8, yaw: 1.36, burnTime: 9, refill: 5 },
 };
 export const SPEC = JETS.sturm;
 const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1);
