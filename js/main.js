@@ -1,7 +1,7 @@
 // Skybreaker – Hauptschleife, Menü, Anzeige
 import * as THREE from './three.js';
 import { MAPS } from './maps.js';
-import { Pilots, TASKS } from './pilot.js';
+import { Pilots, TASKS, SECRET } from './pilot.js';
 import { buildWorld, ground, terrain, mapImage, SIZE, EDGE, CEIL } from './world.js';
 import { newJet, step, SPEC } from './flight.js';
 import { Game, W, TYPES } from './combat.js';
@@ -110,12 +110,12 @@ const COLORS = [0xff5a3c, 0xffc83d, 0x59d67a, 0x3fb7ff, 0x5a6cff, 0xb77bff, 0xff
 $('colors').replaceChildren(...COLORS.map((c, i) => { const l = document.createElement('label'), r = document.createElement('input'); r.type = 'radio'; r.name = 'color'; r.checked = pref.color === c; r.ariaLabel = [_t('Rot'), _t('Gelb'), _t('Grün'), _t('Hellblau'), _t('Blau'), _t('Violett'), 'Pink', _t('Weiss'), _t('Schwarz')][i]; l.style.background = '#' + c.toString(16).padStart(6, '0'); r.onchange = () => setColor(c); l.append(r); return l; }));
 const hex = c => '#' + c.toString(16).padStart(6, '0'); $('anyColor').value = hex(pref.color); $('anyColor').oninput = () => setColor(parseInt($('anyColor').value.slice(1), 16));
 function setColor(c) { pref.color = c; if (pilots.me) { pilots.me.color = c; pilots.save(); } $('anyColor').value = hex(c); [...$('colors').children].forEach((l, i) => { l.firstChild.checked = COLORS[i] === c; }); paintJet(); save(); }
-const ABOUT = { pfeil: _t('leicht, schnell und wendig, aber dünn gepanzert'), sturm: _t('ausgeglichen, gut für den Anfang'), amboss: _t('langsam und träge, dafür extrem zäh'), wespe: _t('schneller und zäher als die F-16'), taifun: _t('in allem besser als die F/A-18'), koloss: _t('schwer gepanzert, acht Raketen'), blitz: _t('der beste Jet: schnell, wendig und zäh'), schatten: _t('Tarnkappen-Nurflügler, nur für den Admin') };
+const ABOUT = { pfeil: _t('leicht, schnell und wendig, aber dünn gepanzert'), sturm: _t('ausgeglichen, gut für den Anfang'), amboss: _t('langsam und träge, dafür extrem zäh'), wespe: _t('schneller und zäher als die F-16'), taifun: _t('in allem besser als die F/A-18'), koloss: _t('schwer gepanzert, acht Raketen'), blitz: _t('Tarnkappenjet: schnell, wendig und zäh'), euro: _t('der Eurofighter, extrem wendig mit Deltaflügel'), licht: _t('zäher Tarnkappenjet mit einem Riesentriebwerk'), frost: _t('der beste Jet für den Kurvenkampf'), amsel: _t('der schnellste von allen, hängt sogar Raketen ab, wendet aber schlecht'), nacht: _t('kantiger Tarnkappenjet, dreht am engsten, nur für den Admin'), spinne: _t('seltener Prototyp, schnell und wendig, nur für den Admin'), schatten: _t('Tarnkappen-Nurflügler, nur für den Admin') };
 function pickJet(t) { pref.type = t; pilots.me.type = t; pilots.save(); paintJet(); save(); drawJets(); }
 const bar = q => { const li = document.createElement('li'), t = document.createElement('span'), n = document.createElement('b'), i = document.createElement('i'); if (q.done) li.className = 'done'; t.textContent = q.text; n.textContent = q.done ? _t('geschafft') : `${q.now} / ${q.goal}${q.unit ? ' ' + q.unit : ''}`; i.style.setProperty('--p', q.now / q.goal); li.append(t, n, i); return li; };
 function drawJets() {
   if (!pilots.me) return;
-  $('jets').replaceChildren(...Object.keys(TYPES).filter(t => t !== 'schatten' || pilots.admin).map(t => {
+  $('jets').replaceChildren(...Object.keys(TYPES).filter(t => !SECRET.includes(t) || pilots.admin).map(t => {
     const l = document.createElement('label'), r = document.createElement('input'), b = document.createElement('b'), d = document.createElement('span'), own = pilots.has(t); r.type = 'radio'; r.name = 'type'; r.value = t; r.checked = t === pref.type; r.disabled = !own; r.onchange = () => { pickJet(t); audio.unlock(); audio.play('click'); };
     b.textContent = TYPES[t].name; d.textContent = own ? _t('{0} Raketen', TYPES[t].missiles) : _t('Aufgaben {0}/3', pilots.progress(t).filter(q => q.done).length); l.title = ABOUT[t]; if (!own) l.className = 'shut'; l.append(r, b, d); return l; }));
   $('about').textContent = `${TYPES[pref.type].name}: ${ABOUT[pref.type]}.`;
@@ -138,7 +138,7 @@ const signIn = async f => { try { f(); try { navigator.storage?.persist?.().catc
   await pilots.verify(); loginErr(''); $('newName').value = $('oldCode').value = ''; audio.unlock(); showPilot(); } catch (e) { loginErr(e.message); } };
 $('signUp').onclick = () => signIn(() => pilots.create($('newName').value)); $('newName').onkeydown = e => { if (e.key === 'Enter') $('signUp').click(); };
 $('redeem').onclick = () => signIn(() => pilots.redeem($('oldCode').value)); $('signOut').onclick = () => { if (!net) { pilots.leave(); showPilot(); } };
-$('adminGo').onclick = async () => { try { await pilots.unlock($('adminCode').value); $('adminCode').value = ''; $('adminMsg').textContent = _t('Alle Jets sind frei, auch die B-2.'); pickJet('schatten'); audio.unlock(); audio.play('kill'); } catch (e) { $('adminMsg').textContent = e.message; } };
+$('adminGo').onclick = async () => { try { await pilots.unlock($('adminCode').value); $('adminCode').value = ''; $('adminMsg').textContent = _t('Alle Jets sind frei, auch die geheimen.'); pickJet('schatten'); audio.unlock(); audio.play('kill'); } catch (e) { $('adminMsg').textContent = e.message; } };
 $('takeCode').onclick = async () => { const c = pilots.code(); try { await navigator.clipboard.writeText(c); $('takeCode').textContent = _t('Kopiert'); } catch { $('codeText').hidden = false; $('codeText').value = c; $('codeText').select(); $('takeCode').textContent = _t('Bitte selbst kopieren'); } setTimeout(() => $('takeCode').textContent = _t('Piloten-Code kopieren'), 2500); };
 
 /* ---------- Flugbuch und Aufgaben ---------- */
