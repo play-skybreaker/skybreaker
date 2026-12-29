@@ -17,7 +17,7 @@ const getRoom = () => roomP ||= Promise.race([window.claude.use('room').catch(()
 export async function available() {
   if (!onClaude()) return { ok: true, text: framed() ? _t('Online bereit. Handy, Tablet und Laptop spielen zusammen. Freunde öffnen diese Seite und geben deinen Raumcode ein.') : _t('Online bereit. Handy, Tablet und Laptop spielen zusammen. Freunde brauchen nur den Link.') };
   const room = await getRoom();
-  const no = { ok: false, text: _t('Online geht hier nur angemeldet und mit persönlicher Einladung zu dieser Seite. Solo geht immer.') };
+  const no = { ok: false, text: _t('Online geht hier nur angemeldet und mit persönlicher Einladung zu dieser Seite. Solo geht immer.'), out: true };
   if (!room) return no;
   return new Promise(res => { let end = v => { end = () => {}; res(v); }; room.onConnection(c => c && end({ ok: true, text: _t('Online bereit.') }), () => end(no)); setTimeout(() => end(no), 15000); });
 }
@@ -55,7 +55,7 @@ class PeerLink { // acht feste Plätze pro Code; wer kommt, nimmt den ersten fre
     this.relay.slot = this.slot; if (create !== true) this.search();
   }
   async claimSlot(code, create) {
-    if (window.SKY_RELAY_ONLY || isOpen(code)) throw new Error(_t('Keine Verbindung zum Vermittlungsserver.')); await loadPeer(); // offene Kämpfe nie direkt: Fremde sollen keine IP-Adressen sehen
+    if (window.SKY_RELAY_ONLY || isOpen(code)) throw new Error(_t('Dein Netz blockiert den Online-Server. Schalte das WLAN aus und probiere es mit mobilen Daten.')); await loadPeer(); // offene Kämpfe nie direkt: Fremde sollen keine IP-Adressen sehen
     // Platz 0 gehört dem Host. Gäste nehmen ihn nur, wenn sonst nichts frei ist, sonst kommt er nach einem Aussetzer nicht mehr zurück
     for (this.slot of create ? [0] : [1, 2, 3, 4, 5, 6, 7, 0]) { this.p = await this.claim(this.name(code, this.slot)); if (this.p) break; }
     if (!this.p) throw Object.assign(new Error(create ? _t('Code ist schon vergeben.') : _t('Der Raum ist voll.')), { taken: create, full: !create });

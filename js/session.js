@@ -29,10 +29,13 @@ export class Session {
   }
   async join(code) {
     this.code = code; await this.dial(false); this.begin();
-    const t0 = performance.now(), max = this.link.search ? 28000 : 8000; let next = t0 + 3000, now;
-    while ((now = performance.now()) - t0 < max && !this.synced && !this.closed) { await new Promise(r => setTimeout(r, 100)); if (now > next && this.link.search) { next = now + 2000; this.link.search(); if (now - t0 > 5000) this.h.wait?.(); } }
+    const t0 = performance.now(), max = 180000; // lange warten: Der Host ist oft kurz in WhatsApp, um den Code zu schicken, und sein Handy hält das Spiel dann an
+    let mixed = 0; let next = t0 + 3000, now;
+    while ((now = performance.now()) - t0 < max && !this.synced && !this.closed) { await new Promise(r => setTimeout(r, 100)); if (now > next && this.link.search) { next = now + 2000; this.link.search(); }
+      if (now - t0 > 5000 && !(this.said > now - 1000)) { this.said = now; this.h.wait?.(!!this.link.conns?.size || !!this.link.relay?.members.size); }
+      if (this.odd && (mixed ||= now) && now - mixed > 1500) break; }
     if (this.closed) throw new Error(_t('Abgebrochen.'));
-    if (!this.synced) { const l = this.link; this.leave(); throw new Error(l.conns?.size || l.relay?.members.size ? _t('Ihr habt verschiedene Fassungen. Ladet beide die Seite neu und erstellt einen neuen Raum.')
+    if (!this.synced) { const l = this.link; this.leave(); throw new Error(this.odd ? _t('Ihr habt verschiedene Fassungen. Ladet beide die Seite neu und erstellt einen neuen Raum.')
       : l.answered ? _t('Raum gefunden, aber eure Netze lassen keine direkte Verbindung zu. Geht beide ins gleiche WLAN oder probiert ein anderes Netz, zum Beispiel einen Hotspot.')
       : _t('Kein offener Raum mit dem Code {0} gefunden. Der Host muss Skybreaker offen auf dem Bildschirm haben. Sonst soll er einen neuen Raum erstellen.', code)); }
     if (this.peers.size >= 8) { this.leave(); throw new Error(_t('Der Raum ist voll.')); }
@@ -85,7 +88,7 @@ export class Session {
 
   /* ---------- Empfangen (alles prüfen, nichts blind übernehmen) ---------- */
   receive(key, d) {
-    if (!d || d.v !== VER || typeof d.u !== 'string' || !/^[a-z0-9]{6}$/.test(d.u) || d.u === this.uid) return;
+    if (d && Number.isInteger(d.v) && d.v !== VER) this.odd = d.v; if (!d || d.v !== VER || typeof d.u !== 'string' || !/^[a-z0-9]{6}$/.test(d.u) || d.u === this.uid) return;
     let q = this.peers.get(d.u); if (!q) { q = { uid: d.u, seq: 0, eid: -1, off: null, delay: 120, clock: -1 }; this.peers.set(d.u, q); if (this.open && this.synced && !this.probing) this.h.note?.(_t('{0} ist dabei', clean(d.n))); }
     if (d.q <= q.seq) return;
     this.byLink.set(key, q); q.gone = 0; q.min = key[0] === 'r' ? 200 : 100; /* über den Umweg kommen Pakete seltener: mehr Puffer */ q.seq = num(d.q, 0, 1e12); q.at = performance.now(); q.name = clean(d.n); q.color = Math.round(num(d.c, 0, 0xffffff, 0xffffff)); q.type = Object.hasOwn(TYPES, d.k) ? d.k : 'sturm'; q.team = d.m === 1 ? 1 : 0; q.he = num(d.h, 0, 1e6); q.away = !!d.a; q.rid = num(d.r, 0, 1e6); this.maxHe = Math.max(this.maxHe, q.he);
