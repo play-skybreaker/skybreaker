@@ -30,8 +30,25 @@ export function init(pauseCb) {
   addEventListener('blur', () => { keys.clear(); touch.fire = touch.burn = touch.brake = false; if (active && !isTouch) onPause(true); });
   addEventListener('pointerdown', e => { if (e.pointerType === 'touch') useTouch(true); }, true);
   addEventListener('contextmenu', e => e.preventDefault());
+  noZoom();
 }
-export function capture() { active = true; keys.clear(); axis.x = axis.y = 0; missile = flare = false; barrel = 0; document.activeElement?.blur?.(); }
+/* Safari am iPhone ignoriert user-scalable=no: zwei Daumen gelten dort als Zoomgeste, schnelles Tippen als Doppeltipp */
+const zoomed = () => (window.visualViewport?.scale || 1) > 1.01;
+let unzoomAt = -1e9;
+/** Ist die Seite schon gezoomt, die Viewport-Angabe neu setzen: das stellt den Massstab zurück */
+function unzoom() {
+  const m = document.querySelector('meta[name=viewport]'), now = performance.now(); if (!m || !zoomed() || now - unzoomAt < 1000) return;
+  unzoomAt = now; const c = m.content; m.content = c.replace('initial-scale=1', 'initial-scale=1.0001').replace(/maximum-scale=[\d.]+/, 'maximum-scale=1.0001'); requestAnimationFrame(() => { m.content = c; });
+}
+function noZoom() {
+  const o = { passive: false }, stop = e => { if (e.cancelable) e.preventDefault(); };
+  for (const n of ['gesturestart', 'gesturechange', 'gestureend', 'dblclick']) document.addEventListener(n, stop, o);
+  // Im Flug gehört jede Berührung dem Spiel; Pause und Ton brauchen ihren Klick. Im Menü bleibt Scrollen mit einem Finger möglich
+  const own = e => active && !e.target.closest?.('#tPause,#mute,#menu,#end');
+  for (const n of ['touchstart', 'touchmove', 'touchend']) document.addEventListener(n, e => { if (own(e) || e.touches.length > 1) stop(e); }, o);
+  window.visualViewport?.addEventListener('resize', () => { if (active) unzoom(); });
+}
+export function capture() { unzoom(); active = true; keys.clear(); axis.x = axis.y = 0; missile = flare = false; barrel = 0; document.activeElement?.blur?.(); }
 export function release() { active = false; keys.clear(); }
 
 export function initTouch(pad, knob, map) {
