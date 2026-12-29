@@ -7,7 +7,9 @@ import { Bot, DIFF } from './bots.js';
 
 export const TYPES = { // Panzerung, Raketen
   pfeil: { name: 'F-16', hp: 72, missiles: 3 }, sturm: { name: 'F/A-18', hp: 100, missiles: 4 }, amboss: { name: 'A-10', hp: 150, missiles: 6 },
-  wespe: { name: 'MiG-29', hp: 84, missiles: 4 }, taifun: { name: 'F-14', hp: 120, missiles: 5 }, koloss: { name: 'F-15', hp: 185, missiles: 8 }, blitz: { name: 'F-22', hp: 130, missiles: 6 }, schatten: { name: 'B-2', hp: 300, missiles: 10 },
+  wespe: { name: 'MiG-29', hp: 84, missiles: 4 }, taifun: { name: 'F-14', hp: 120, missiles: 5 }, euro: { name: 'Typhoon', hp: 110, missiles: 6 }, koloss: { name: 'F-15', hp: 185, missiles: 8 },
+  licht: { name: 'F-35', hp: 165, missiles: 6 }, blitz: { name: 'F-22', hp: 130, missiles: 6 }, frost: { name: 'Su-57', hp: 150, missiles: 8 }, amsel: { name: 'SR-71', hp: 120, missiles: 4 },
+  nacht: { name: 'F-117', hp: 210, missiles: 8 }, spinne: { name: 'YF-23', hp: 240, missiles: 10 }, schatten: { name: 'B-2', hp: 300, missiles: 10 },
 };
 export const W = {
   gunRate: 14, gunSpeed: 900, gunLife: 1.15, gunDmg: 6, gunRadius: 9, heatShot: .026, cool: .38,

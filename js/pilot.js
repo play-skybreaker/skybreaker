@@ -13,15 +13,33 @@ export const TASKS = {
     { t: 'Schiesse 40 Gegner ab', n: 40, of: s => s.kills },
     { t: 'Triff 8 Gegner tödlich mit Raketen', n: 8, of: s => s.rockets },
     { t: 'Spiele auf jeder Karte eine Runde zu Ende', n: Object.keys(MAPS).length, of: s => s.maps.length }],
+  euro: [
+    { t: 'Schiesse 60 Gegner ab', n: 60, of: s => s.kills },
+    { t: 'Schaffe 3 Abschüsse, ohne selbst abgeschossen zu werden', n: 3, of: s => s.streak },
+    { t: 'Gewinne 3 Runden', n: 3, of: s => s.wins }],
   koloss: [
     { t: 'Schiesse 80 Gegner ab', n: 80, of: s => s.kills },
     { t: 'Schüttle 15 Raketen ab', n: 15, of: s => s.fooled },
     { t: 'Schiesse 20 Gegner auf der Stadt-Karte ab', n: 20, of: s => s.city }],
+  licht: [
+    { t: 'Schiesse 100 Gegner ab', n: 100, of: s => s.kills },
+    { t: 'Triff 20 Gegner tödlich mit Raketen', n: 20, of: s => s.rockets },
+    { t: 'Spiele 15 Runden zu Ende', n: 15, of: s => s.rounds }],
   blitz: [
     { t: 'Schiesse 120 Gegner ab', n: 120, of: s => s.kills },
     { t: 'Schaffe 5 Abschüsse, ohne selbst abgeschossen zu werden', n: 5, of: s => s.streak },
     { t: 'Gewinne gegen mindestens 3 schwere Bots', n: 1, of: s => s.hard }],
+  frost: [
+    { t: 'Schiesse 160 Gegner ab', n: 160, of: s => s.kills },
+    { t: 'Schaffe 7 Abschüsse, ohne selbst abgeschossen zu werden', n: 7, of: s => s.streak },
+    { t: 'Schüttle 40 Raketen ab', n: 40, of: s => s.fooled }],
+  amsel: [
+    { t: 'Schiesse 200 Gegner ab', n: 200, of: s => s.kills },
+    { t: 'Fliege 150 km im Tiefflug (unter 40 m)', n: 150, unit: 'km', of: s => Math.floor(s.low / 1000) },
+    { t: 'Gewinne 10 Runden', n: 10, of: s => s.wins }],
 };
+/** Diese Jets gibt es nur mit Admin-Code. Der Admin hat immer alle, auch später dazugekommene */
+export const SECRET = ['nacht', 'spinne', 'schatten'];
 // Admin-Code: hier steht nur sein Prüfwert, daraus lässt sich der Code nicht zurückrechnen
 const ADMIN = ['28666875b7d83ae974e446d95816f55036d71db5c981c2731e27dab4588a82d5', '9e6c2a872b32f2816a9332b82abcaa068bb4b806569fea3aee5e92e9f21f4b49'];
 const isAdmin = async k => { if (typeof k !== 'string') return false; try { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('skybreaker:' + k)); return ADMIN.includes([...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('')); } catch { return false; } };
@@ -96,7 +114,7 @@ export class Pilots {
     this.me = p; this.save();
   }
   /** Drei Start-Jets hat jeder, die anderen muss man sich verdienen */
-  has(type) { if (this.admin) return true; if (type === 'schatten') return false; return !TASKS[type] || !!this.me && TASKS[type].every(q => q.of(this.me.stats) >= q.n); }
+  has(type) { if (this.admin) return true; if (SECRET.includes(type)) return false; return !TASKS[type] || !!this.me && TASKS[type].every(q => q.of(this.me.stats) >= q.n); }
   progress(type) { const s = this.me.stats; return TASKS[type].map(q => { const v = Math.min(q.n, q.of(s)); return { text: _t(q.t), now: v, goal: q.n, unit: q.unit || '', done: v >= q.n }; }); }
   get next() { return Object.keys(TASKS).find(t => !this.has(t)) || null; }
   /** Flugbuch ändern. Liefert, was dadurch neu geschafft ist */
