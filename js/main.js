@@ -52,7 +52,7 @@ $('invert').onchange = $('sens').oninput = save;
 
 /* ---------- Bildgrösse und automatische Auflösung ---------- */
 let ratio = Math.min(devicePixelRatio || 1, 1.75), slow = 0, fast = 0;
-function resize() { const w = innerWidth, h = innerHeight; renderer.setPixelRatio(ratio); renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); over.resize(); }
+function resize() { if (window.visualViewport?.scale > 1.01) return; /* gezoomte Seite meldet falsche Masse */ const w = innerWidth, h = innerHeight; renderer.setPixelRatio(ratio); renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); over.resize(); }
 addEventListener('resize', resize); resize();
 function tuneQuality(ms) { // zu langsam: weniger Pixel; dauerhaft flüssig: langsam zurück
   if (ms > 21) { slow++; fast = 0; } else { fast++; slow = Math.max(0, slow - 1); }
